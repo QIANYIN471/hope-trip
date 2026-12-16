@@ -125,3 +125,85 @@ input:focus,textarea:focus,select:focus{box-shadow:var(--ring)}
 .share-member{display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer}
 .share-member input{width:16px;height:16px;accent-color:#6f9a7c}
 @media(max-width:600px){.cloud-trip-select{margin-left:0;width:100%}.cloud-trip-select select{flex:1}}
+
+/* 地點搜尋（Nominatim）與地圖定位連結 */
+.place-search{position:relative;display:block}
+.place-search>input{width:100%}
+.place-suggestions{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;display:flex;flex-direction:column;background:#fffdf7;border:1px solid #e3e8dc;border-radius:12px;box-shadow:0 10px 28px rgba(84,110,90,.18);overflow:hidden}
+.place-suggestions button{display:flex;align-items:flex-start;gap:7px;text-align:left;border:0;background:transparent;padding:9px 11px;font-size:12px;line-height:1.45;color:#43544a;cursor:pointer}
+.place-suggestions button:hover{background:#eef5ec}
+.place-suggestions button svg{flex:none;margin-top:2px;color:#6b9374}
+.place-search-status{display:block;margin-top:5px;font-size:11px;color:#8a9a8d;font-weight:400}
+.plan-card-foot a{color:#6b9374;display:inline-flex;align-items:center;gap:3px;font-size:9px;font-weight:700}
+.plan-card-foot a:hover{text-decoration:underline}
+
+/* 手機版抽屜選單顯示文字標籤（修正 ≤900px font-size:0 權重蓋過 ≤600px 還原規則） */
+@media(max-width:600px){
+  .sidebar .nav-link:not(.selected),
+  .sidebar .nav-link.selected,
+  .sidebar .sidebar-bottom .nav-link{font-size:13px;justify-content:flex-start;gap:12px;padding:10px 12px}
+  .sidebar .nav-dot{position:static;margin-left:auto}
+}
+
+/* Demo 示範旅行切換與附近景點 */
+.demo-trip-select{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);font-weight:600}
+.demo-trip-select select{border:1px solid var(--line);border-radius:10px;background:#fff;padding:7px 10px;color:var(--ink)}
+.nearby-card{background:#fffdf7;border:1px solid #e9e4d2;border-radius:18px;padding:20px 22px;margin:22px 0}
+.nearby-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap}
+.nearby-head h2{margin:4px 0 6px;font-size:19px;color:var(--forest)}
+.nearby-privacy{margin:0;font-size:12px;color:#8a9a8d;max-width:560px;line-height:1.7}
+.nearby-message{margin:14px 0 0;font-size:13px;color:#7a6a3f;background:#fff8ea;border:1px solid #f0e2bd;border-radius:12px;padding:10px 13px}
+.nearby-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-top:16px}
+.nearby-place{display:flex;flex-direction:column;gap:3px;border:1px solid #e3e8dc;border-radius:13px;padding:11px 13px;background:#fff;transition:.15s}
+.nearby-place:hover{background:#eef5ec;border-color:#cfe3d2}
+.nearby-place-name{font-weight:700;font-size:13px;color:var(--forest);display:flex;align-items:center;gap:5px}
+.nearby-place-meta{font-size:11px;color:#8a9a8d}
+
+/* 範例旅行模板與旅行回顧 */
+.template-section{margin-top:34px}
+.template-note,.template-note-box{font-size:13px;color:#7a6a3f;background:#fff8ea;border:1px solid #f0e2bd;border-radius:14px;padding:12px 15px;line-height:1.7;margin:0 0 16px}
+.template-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+.template-grid-full{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+.template-card{background:#fffdf7;border:1px solid #e9e4d2;border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
+.template-card-body{padding:16px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
+.template-meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--muted);font-weight:600}
+.template-days{border-top:1px dashed #e3e8dc;padding-top:10px;display:flex;flex-direction:column;gap:10px}
+.template-day b{font-size:13px;color:var(--forest)}
+.template-spot{display:flex;gap:8px;align-items:baseline;font-size:12px;color:#43544a;padding:3px 0}
+.template-spot span:first-child{color:#8a9a8d;font-variant-numeric:tabular-nums;flex:none}
+.template-spot a{margin-left:auto;color:#6b9374;font-weight:700;flex:none}
+.template-budget-note,.template-copy-note{font-size:11px;color:#8a9a8d;margin:0;line-height:1.6}
+.template-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:6px}
+.template-actions .btn{display:inline-flex;align-items:center;gap:6px}
+.quick-link-button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:transparent;border:0;padding:10px 2px;font-size:14px;font-weight:600;color:var(--forest);cursor:pointer}
+.quick-link-button svg:last-child{margin-left:auto}
+.recap-hero{border-radius:20px;background-size:cover;background-position:center;color:#fff;padding:28px 24px;margin-bottom:16px}
+.recap-hero h2{margin:10px 0 4px;font-size:28px}
+.recap-hero p{margin:0;opacity:.92;font-size:14px}
+.recap-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.recap-stat{background:#fffdf7;border:1px solid #e9e4d2;border-radius:16px;padding:16px}
+.recap-stat span{font-size:12px;color:var(--muted);font-weight:700}
+.recap-stat b{display:block;font-size:22px;color:var(--forest);margin:6px 0 2px}
+.recap-stat small{font-size:11px;color:#8a9a8d}
+.recap-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.recap-spots,.recap-photos{display:flex;flex-direction:column;gap:8px}
+.recap-spot,.recap-photo{display:flex;align-items:center;gap:12px;background:#f7f5ed;border:1px solid #efebdf;border-radius:12px;padding:10px 12px}
+.recap-spot-index{flex:none;width:24px;height:24px;border-radius:50%;background:#dcead9;color:var(--forest);display:grid;place-items:center;font-size:12px;font-weight:800}
+.recap-spot b,.recap-photo b{display:block;font-size:13px;color:var(--forest)}
+.recap-spot small,.recap-photo small{font-size:11px;color:#8a9a8d}
+.recap-leg{margin-left:auto;font-size:11px;color:#6b9374;font-weight:700;flex:none}
+.recap-photo-thumb{flex:none;width:52px;height:52px;border-radius:10px;background-size:cover;background-position:center}
+.recap-photo-empty{display:grid;place-items:center;background:#eef5ec;font-size:20px}
+.recap-note{font-size:11px;color:#8a9a8d;line-height:1.6;margin:12px 0 0}
+.recap-summary{white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.8;background:#f7f5ed;border:1px solid #efebdf;border-radius:12px;padding:14px 16px;margin:0 0 12px;color:#43544a}
+@media(max-width:760px){.recap-grid{grid-template-columns:1fr}.template-grid,.template-grid-full{grid-template-columns:1fr}.recap-hero h2{font-size:23px}}
+
+/* 階段2：雲端相簿與社群 */
+.cloud-photo-tile{position:relative}
+.cloud-photo-empty{position:absolute;inset:0;display:grid;place-items:center;font-size:30px;background:#eef5ec}
+.cloud-photo-delete{position:absolute;top:8px;right:8px}
+.cloud-photo-delete .cloud-action{box-shadow:0 4px 14px rgba(43,56,48,.18)}
+.post-address{font-size:11px;color:#8a9a8d;margin:2px 0 0}
+.post-foot a{color:#6b9374;display:inline-flex;margin-left:auto}
+.trip-context .demo-trip-select{flex:none;white-space:nowrap}
+@media(max-width:600px){.trip-context{flex-wrap:wrap}.trip-context .demo-trip-select{margin-left:0;width:100%}.trip-context .demo-trip-select select{flex:1;min-width:0}}
