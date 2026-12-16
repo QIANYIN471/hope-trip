@@ -1,19 +1,44 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
+const MAX_BODY_BYTES = 16 * 1024;
+
+function isRealCalendarDate(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [, year, month, day] = match.map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
 export async function POST(request: Request) {
   try {
+    const contentType = request.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("application/json")) {
+      return NextResponse.json({ error: "表單資料格式不正確。" }, { status: 415 });
+    }
+
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
 
-    if (authError) {
-      return NextResponse.json({ error: `無法確認登入狀態：${authError.message}` }, { status: 401 });
-    }
-    if (!user) {
+    if (authError || !user) {
       return NextResponse.json({ error: "登入狀態已過期，請重新登入後再建立旅行。" }, { status: 401 });
     }
 
-    const body: unknown = await request.json();
+    const rawBody = await request.text();
+    if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
+      return NextResponse.json({ error: "表單資料太大了，請縮短旅行簡介後再試。" }, { status: 413 });
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ error: "表單資料格式不正確。" }, { status: 400 });
+    }
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "表單資料格式不正確。" }, { status: 400 });
     }
@@ -31,7 +56,7 @@ export async function POST(request: Request) {
     if (destination.length > 160 || description.length > 2000) {
       return NextResponse.json({ error: "目的地或旅行簡介超過字數限制。" }, { status: 400 });
     }
-    if ((startDate && !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) || (endDate && !/^\d{4}-\d{2}-\d{2}$/.test(endDate))) {
+    if ((startDate && !isRealCalendarDate(startDate)) || (endDate && !isRealCalendarDate(endDate))) {
       return NextResponse.json({ error: "日期格式不正確，請重新選擇日期。" }, { status: 400 });
     }
     if (startDate && endDate && endDate < startDate) {
@@ -77,7 +102,14 @@ export async function POST(request: Request) {
           jwtSubjectMatchesUser,
         });
       }
-      return NextResponse.json({ error: error.message, code: error.code }, { status: error.code === "42501" ? 403 : 400 });
+      // Do not leak raw database errors to the client.
+      if (error.code !== "42501") {
+        console.error("[api/trips] trip insert failed", { code: error.code });
+      }
+      return NextResponse.json(
+        { error: error.code === "42501" ? "你沒有建立這趟旅行的權限，請重新登入後再試。" : "建立旅行失敗，請稍後再試。" },
+        { status: error.code === "42501" ? 403 : 400 },
+      );
     }
 
     // Use the minimal INSERT response. Returning the row with `.select()`
@@ -94,7 +126,9 @@ export async function POST(request: Request) {
       },
     }, { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "建立旅行時發生未知錯誤。";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[api/trips] unexpected error", {
+      name: error instanceof Error ? error.name : "unknown",
+    });
+    return NextResponse.json({ error: "建立旅行時發生錯誤，請稍後再試。" }, { status: 500 });
   }
 }
