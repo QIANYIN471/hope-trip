@@ -327,3 +327,19 @@ input:focus,textarea:focus,select:focus{box-shadow:var(--ring)}
   .btn,.icon-button,.send-button,.trip-card,.template-card,.post-card,.plan-card,.nearby-place,.photo-tile,.sidebar{transition:none!important}
   .btn:hover,.trip-card:hover,.template-card:hover,.post-card:hover,.nearby-place:hover,.photo-tile:hover{transform:none!important}
 }
+
+/* 透明底標誌：不要底色與圓角裁切 */
+.brand-mark{background:transparent;overflow:visible}
+.brand-mark img{border-radius:0;object-fit:contain}
+/* 頭像圖片（span 背景圖） */
+.avatar,.sidebar-avatar,.chat-avatar,.post-author-avatar,.profile-avatar{background-size:cover;background-position:center}
+.sidebar-avatar{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;background-color:#f8e7c8;font-size:13px;flex:none}
+.avatar-actions{display:flex;gap:8px;justify-content:center;margin:6px 0 2px;flex-wrap:wrap}
+.avatar-actions .btn{cursor:pointer}
+.avatar-note{text-align:center;font-size:11px;margin:4px 0 10px}
+.profile-avatar{display:grid;place-items:center}
+/* 自己上傳旅行背景 */
+.cover-upload{display:grid;place-items:center;background-color:#f3efe3;cursor:pointer}
+.cover-upload span{position:absolute;left:0;right:0;bottom:0;font-size:10px;font-weight:700;color:#476b52;background:rgba(251,250,245,.85);padding:1px 0;text-align:center}
+.cover-upload-note{font-size:11px;color:#859188;margin:6px 0 0}
+.loading-screen::before{background-size:contain;border-radius:0}

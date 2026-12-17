@@ -12,7 +12,7 @@ import {
   Search, Send, Settings, Volume2, VolumeX, Share2, Sparkles, Star, Sun, Users, Wallet, X,
 } from "lucide-react";
 
-type Trip = { id: string | number; name: string; place: string; dates: string; start: string; end: string; people: number; tone: string; emoji: string; description: string; source?: "demo" | "supabase"; isTemplate?: boolean; templateId?: number; budgetEstimate?: number; cover?: string };
+type Trip = { id: string | number; name: string; place: string; dates: string; start: string; end: string; people: number; tone: string; emoji: string; description: string; source?: "demo" | "supabase"; isTemplate?: boolean; templateId?: number; budgetEstimate?: number; cover?: string; coverUrl?: string };
 type Expense = { id: number; title: string; amount: number; category: string; payer: string; date: string };
 type Diary = { id: number; title: string; day: string; body: string };
 type Post = { id: number; place: string; author: string; description: string; emoji: string; liked: boolean; rating: string };
@@ -30,7 +30,7 @@ type CloudDiary = { id: string; trip_id: string; entry_date: string; title: stri
 type CloudMessage = { id: string; trip_id: string; sender_id: string; content: string; created_at: string; type?: string; attachment_path?: string | null; latitude?: number | null; longitude?: number | null; audio_seconds?: number | null; reply_to?: string | null; edited_at?: string | null; signedUrl?: string };
 type CloudReaction = { message_id: string; user_id: string; emoji: string };
 type CloudPhoto = { id: string; trip_id: string; uploaded_by: string; storage_path: string; caption: string; taken_at: string | null; created_at: string; signedUrl?: string };
-type CloudPost = { id: string; author_id?: string; place_name: string; description: string; address: string; image_url: string | null; created_at: string; author_name?: string };
+type CloudPost = { id: string; author_id?: string; place_name: string; description: string; address: string; image_url: string | null; created_at: string; author_name?: string; author_avatar_url?: string | null };
 type CloudList<T> = { tripId: string | null; items: T[]; loading: boolean; error: string };
 const emptyCloudList = <T,>(): CloudList<T> => ({ tripId: null, items: [], loading: false, error: "" });
 const EXPENSE_CATEGORIES: Record<string, string> = { food: "餐飲", transport: "交通", lodging: "住宿", tickets: "門票", shopping: "購物", other: "其他" };
@@ -240,7 +240,9 @@ const TRIP_COVER_PHOTOS: Record<string, { label: string; url: string }> = {
   "photo:mountain": { label: "山景", url: "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=85" },
   "photo:city": { label: "城市", url: "https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?auto=format&fit=crop&w=1200&q=85" },
 };
-function coverBackground(cover: string | undefined, place: string, overlay: string) {
+function coverBackground(cover: string | undefined, place: string, overlay: string, coverUrl?: string | null) {
+  const custom = safeCoverUrl(coverUrl);
+  if (custom) return `${overlay}, url("${custom}")`;
   const photo = cover ? TRIP_COVER_PHOTOS[cover] : undefined;
   if (photo) return `${overlay}, url("${photo.url}")`;
   const gradient = cover ? TRIP_COVER_GRADIENTS[cover] : undefined;
@@ -256,12 +258,15 @@ function defaultEmojiFor(place: string) {
   if (/櫻|花/.test(place)) return "🌸";
   return "🧳";
 }
-function TripStylePicker({ emoji, setEmoji, cover, setCover, previewName, previewPlace }: {
+function TripStylePicker({ emoji, setEmoji, cover, setCover, previewName, previewPlace, initialCoverUrl }: {
   emoji: string; setEmoji: (v: string) => void; cover: string; setCover: (v: string) => void;
-  previewName: string; previewPlace: string;
+  previewName: string; previewPlace: string; initialCoverUrl?: string;
 }) {
+  const [customPreview, setCustomPreview] = useState<string | null>(initialCoverUrl ?? null);
+  const [coverFileError, setCoverFileError] = useState("");
+  const pickPreset = (key: string) => { setCover(key); setCoverFileError(""); };
   return <div className="trip-style-picker">
-    <div className="trip-style-preview" style={{ backgroundImage: coverBackground(cover, previewPlace, "linear-gradient(90deg, rgba(39,52,45,.55), rgba(39,52,45,.05))") }}>
+    <div className="trip-style-preview" style={{ backgroundImage: coverBackground(cover, previewPlace, "linear-gradient(90deg, rgba(39,52,45,.55), rgba(39,52,45,.05))", cover === "custom:upload" ? customPreview : null) }}>
       <span className="trip-style-preview-emoji">{emoji || "🧳"}</span>
       <span className="trip-style-preview-name">{previewName || "我的小旅行"}</span>
     </div>
@@ -279,11 +284,27 @@ function TripStylePicker({ emoji, setEmoji, cover, setCover, previewName, previe
       <div className="cover-grid" role="radiogroup" aria-label="封面背景">
         {Object.entries(TRIP_COVER_GRADIENTS).map(([key, item]) => <button type="button" key={key} role="radio" aria-checked={cover === key}
           aria-label={item.label} title={item.label} className={cover === key ? "cover-option selected" : "cover-option"}
-          style={{ backgroundImage: item.css }} onClick={() => setCover(key)}/>)}
+          style={{ backgroundImage: item.css }} onClick={() => pickPreset(key)}/>)}
         {Object.entries(TRIP_COVER_PHOTOS).map(([key, item]) => <button type="button" key={key} role="radio" aria-checked={cover === key}
           aria-label={item.label} title={item.label} className={cover === key ? "cover-option photo selected" : "cover-option photo"}
-          style={{ backgroundImage: `url("${item.url}")` }} onClick={() => setCover(key)}><span>{item.label}</span></button>)}
+          style={{ backgroundImage: `url("${item.url}")` }} onClick={() => pickPreset(key)}><span>{item.label}</span></button>)}
+        <label className={cover === "custom:upload" ? "cover-option cover-upload selected" : "cover-option cover-upload"}
+          style={customPreview ? { backgroundImage: `url("${customPreview}")` } : undefined}>
+          <span>{customPreview ? "我的圖片" : "📷 上傳圖片"}</span>
+          <input type="file" name="cover_file" accept="image/jpeg,image/png,image/webp,image/gif" hidden
+            onChange={e => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const problem = validateUploadImage(file);
+              if (problem) { setCoverFileError(problem); e.target.value = ""; return; }
+              setCoverFileError("");
+              setCustomPreview(URL.createObjectURL(file));
+              setCover("custom:upload");
+            }}/>
+        </label>
       </div>
+      <p className="cover-upload-note">也可以上傳自己的背景圖（JPG／PNG／WebP／GIF，2MB 以內）。</p>
+      {coverFileError && <p className="auth-feedback error" role="alert">{coverFileError}</p>}
     </fieldset>
     <input type="hidden" name="icon" value={emoji}/>
     <input type="hidden" name="cover_style" value={cover}/>
@@ -317,6 +338,7 @@ function friendlyAuthError(error: unknown) {
 // 只接受 https 圖片網址，避免把任意字串塞進 CSS background。
 function safeImageUrl(value: string | null | undefined) {
   if (!value) return null;
+  if (value.startsWith("data:image/")) return value;
   try {
     const url = new URL(value);
     return url.protocol === "https:" ? url.toString() : null;
@@ -325,6 +347,63 @@ function safeImageUrl(value: string | null | undefined) {
   }
 }
 
+
+function safeCoverUrl(value: string | null | undefined) {
+  const url = safeImageUrl(value);
+  return url && !url.includes('"') ? url : null;
+}
+
+// 頭像／旅行背景上傳共用：格式與大小檢查、縮圖（省流量與本機空間）
+const UPLOAD_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+function validateUploadImage(file: File): string {
+  if (!UPLOAD_IMAGE_TYPES.includes(file.type)) return "只支援 JPG、PNG、WebP、GIF 圖片喔。";
+  if (file.size > 2 * 1024 * 1024) return "圖片太大了，請選 2MB 以內的圖片。";
+  return "";
+}
+async function downscaleImage(file: File, maxDim: number): Promise<Blob> {
+  if (file.type === "image/gif") return file; // 保留動畫
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    if (scale >= 1 && file.size <= 600 * 1024) return file;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    return blob ?? file;
+  } catch { return file; }
+}
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("讀取失敗"));
+    reader.onerror = () => reject(new Error("讀取失敗"));
+    reader.readAsDataURL(blob);
+  });
+}
+function uploadExt(file: File, blob: Blob) {
+  if (blob.type === "image/gif") return "gif";
+  if (blob.type === "image/png") return "png";
+  if (blob.type === "image/webp") return "webp";
+  return "jpg";
+}
+async function uploadPublicImage(bucket: string, folder: string, file: File, maxDim: number): Promise<string> {
+  const blob = await downscaleImage(file, maxDim);
+  const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${uploadExt(file, blob)}`;
+  const supabase = createClient();
+  const { error } = await supabase.storage.from(bucket).upload(path, blob, { contentType: blob.type || file.type, upsert: false });
+  if (error) throw error;
+  return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+}
+function AvatarImg({ src, fallback, className }: { src: string | null | undefined; fallback: string; className?: string }) {
+  const url = safeImageUrl(src);
+  return url
+    ? <span className={className} role="img" aria-label="頭像" style={{ backgroundImage: `url("${url}")`, backgroundSize: "cover", backgroundPosition: "center" }}/>
+    : <span className={className}>{fallback}</span>;
+}
 
 // 簡單音效：WebAudio 即時合成，不用外部音檔。AudioContext 在第一次互動後才建立。
 let audioCtx: AudioContext | null = null;
@@ -403,6 +482,8 @@ export default function HopeTripApp() {
     if (next) playSound.success();
   };
   const [avatar, setAvatar] = useState("🌼");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarSaving, setAvatarSaving] = useState(false);
   const [savedPhotos, setSavedPhotos] = useState<string[]>([]);
   const [photoMeta, setPhotoMeta] = useState<PhotoMeta[]>([]);
   const [copyingTemplateId, setCopyingTemplateId] = useState<number | null>(null);
@@ -476,13 +557,14 @@ export default function HopeTripApp() {
       const fallbackName = authName || email?.split("@")[0]?.trim() || "旅伴";
       setProfileDisplayName(fallbackName || "旅伴");
 
-      if (!userId) return;
+      if (!userId) { setAvatarUrl(null); return; }
 
-      Promise.resolve(supabase.from("profiles").select("display_name").eq("id", userId).maybeSingle())
+      Promise.resolve(supabase.from("profiles").select("display_name, avatar_url").eq("id", userId).maybeSingle())
         .then(({ data }) => {
           if (!active || requestId !== profileRequest) return;
           const savedName = data?.display_name?.trim();
           setProfileDisplayName(savedName || fallbackName || "旅伴");
+          setAvatarUrl(safeImageUrl(data?.avatar_url));
         })
         .catch(() => {
           if (active && requestId === profileRequest) setProfileDisplayName(fallbackName || "旅伴");
@@ -599,6 +681,7 @@ export default function HopeTripApp() {
             tone: ["mint", "peach", "blue"][index % 3],
             emoji: row.icon || "🧳",
             cover: row.cover_style || undefined,
+            coverUrl: safeImageUrl(row.cover_url) ?? undefined,
             description: row.description || "一起出發，慢慢收集旅途回憶。",
             source: "supabase" as const,
           };
@@ -702,7 +785,7 @@ export default function HopeTripApp() {
       } catch { /* 忽略 */ }
       const rawAvatar = localStorage.getItem("hope-trip-avatar");
       const parsedAvatar: unknown = rawAvatar ? JSON.parse(rawAvatar) : null;
-      if (typeof parsedAvatar === "string" && parsedAvatar.length <= 8) queueMicrotask(() => setAvatar(parsedAvatar));
+      if (typeof parsedAvatar === "string" && (parsedAvatar.length <= 8 || (parsedAvatar.startsWith("data:image/") && parsedAvatar.length <= 600000))) queueMicrotask(() => setAvatar(parsedAvatar));
     } catch {
       queueMicrotask(() => setSavedPhotos([]));
     }
@@ -1123,25 +1206,77 @@ export default function HopeTripApp() {
     }
   }
 
+  async function uploadAvatar(file: File) {
+    const problem = validateUploadImage(file);
+    if (problem) { showToast(problem); return; }
+    if (!authUserId) {
+      try {
+        const dataUrl = await blobToDataUrl(await downscaleImage(file, 512));
+        setAvatar(dataUrl);
+        showToast("頭像換好了（Demo 只存在這台裝置）🌼");
+      } catch { showToast("頭像讀取失敗，請換一張圖片再試。"); }
+      return;
+    }
+    setAvatarSaving(true);
+    try {
+      const url = await uploadPublicImage("avatars", authUserId, file, 512);
+      const { error } = await createClient().from("profiles").update({ avatar_url: url }).eq("id", authUserId);
+      if (error) throw error;
+      setAvatarUrl(url);
+      setTripMembers(current => current.map(m => m.user_id === authUserId ? { ...m, avatar_url: url } : m));
+      showToast("頭像換好了，旅伴都看得到 🌼");
+    } catch (error) {
+      showToast(friendlyCloudError(error, "頭像上傳失敗，請稍後再試。"));
+    } finally { setAvatarSaving(false); }
+  }
+  async function removeAvatar() {
+    if (!authUserId) { setAvatar("🌼"); showToast("頭像已移除 🌱"); return; }
+    setAvatarSaving(true);
+    try {
+      const { error } = await createClient().from("profiles").update({ avatar_url: null }).eq("id", authUserId);
+      if (error) throw error;
+      setAvatarUrl(null);
+      setTripMembers(current => current.map(m => m.user_id === authUserId ? { ...m, avatar_url: null } : m));
+      showToast("頭像已移除 🌱");
+    } catch (error) {
+      showToast(friendlyCloudError(error, "移除頭像失敗，請稍後再試。"));
+    } finally { setAvatarSaving(false); }
+  }
+
   async function submitTripStyle(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     const icon = String(data.get("icon") || "🧳").trim() || "🧳";
     const coverStyle = String(data.get("cover_style") || "gradient:mint");
+    const coverFile = data.get("cover_file");
+    const hasCoverFile = coverFile instanceof File && coverFile.size > 0;
+    if (hasCoverFile) {
+      const problem = validateUploadImage(coverFile);
+      if (problem) { setStyleError(problem); return; }
+    }
     const trip = activeTrip;
     if (trip.source === "supabase") {
       setStyleSaving(true); setStyleError("");
       try {
+        let coverUrl: string | null = coverStyle === "custom:upload" ? (trip.coverUrl ?? null) : null;
+        if (coverStyle === "custom:upload" && hasCoverFile) {
+          coverUrl = await uploadPublicImage("trip-covers", String(trip.id), coverFile, 1600);
+        }
         const { error } = await createClient().from("trips")
-          .update({ icon, cover_style: coverStyle }).eq("id", String(trip.id));
+          .update({ icon, cover_style: coverStyle, cover_url: coverUrl }).eq("id", String(trip.id));
         if (error) throw error;
-        setCloudTrips(current => current.map(item => item.id === trip.id ? { ...item, emoji: icon, cover: coverStyle } : item));
+        setCloudTrips(current => current.map(item => item.id === trip.id ? { ...item, emoji: icon, cover: coverStyle, coverUrl: coverUrl ?? undefined } : item));
         setModal(""); showToast("標誌與背景換好了 ✨");
       } catch (error) {
         setStyleError(friendlyCloudError(error, "儲存失敗，請稍後再試。"));
       } finally { setStyleSaving(false); }
     } else {
-      setTrips(current => current.map(item => item.id === trip.id ? { ...item, emoji: icon, cover: coverStyle } : item));
+      let coverUrl: string | undefined = coverStyle === "custom:upload" ? trip.coverUrl : undefined;
+      if (coverStyle === "custom:upload" && hasCoverFile) {
+        try { coverUrl = await blobToDataUrl(await downscaleImage(coverFile, 1200)); }
+        catch { setStyleError("背景圖讀取失敗，請換一張圖片再試。"); return; }
+      }
+      setTrips(current => current.map(item => item.id === trip.id ? { ...item, emoji: icon, cover: coverStyle, coverUrl } : item));
       setModal(""); showToast("標誌與背景換好了 ✨");
     }
   }
@@ -1170,6 +1305,12 @@ export default function HopeTripApp() {
     const coverStyle = String(data.get("cover_style") || "gradient:mint");
     const start = String(data.get("start_date") || "") || null;
     const end = String(data.get("end_date") || "") || null;
+    const coverFile = data.get("cover_file");
+    const hasCoverFile = coverStyle === "custom:upload" && coverFile instanceof File && coverFile.size > 0;
+    if (hasCoverFile) {
+      const problem = validateUploadImage(coverFile as File);
+      if (problem) { setTripError(problem); return; }
+    }
 
     if (!name) {
       setTripError("請先替旅行取個名字。 ");
@@ -1202,6 +1343,18 @@ export default function HopeTripApp() {
       }
 
       const row = result.trip;
+      let uploadedCoverUrl: string | undefined;
+      if (hasCoverFile) {
+        try {
+          uploadedCoverUrl = await uploadPublicImage("trip-covers", row.id, coverFile as File, 1600);
+          const { error: coverError } = await createClient().from("trips")
+            .update({ cover_url: uploadedCoverUrl }).eq("id", row.id);
+          if (coverError) throw coverError;
+        } catch {
+          uploadedCoverUrl = undefined;
+          showToast("旅行建立好了，但背景圖上傳失敗，可到「換標誌與背景」再試一次 📷");
+        }
+      }
       const dateLabel = (value: string | null) => value ? value.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$1/$2/$3") : "";
       setCloudTrips(current => [{
         id: row.id,
@@ -1214,6 +1367,7 @@ export default function HopeTripApp() {
         tone: "mint",
         emoji: icon,
         cover: coverStyle,
+        coverUrl: uploadedCoverUrl,
         description: row.description || "一起出發，慢慢收集旅途回憶。",
         source: "supabase",
       }, ...current.filter(trip => trip.id !== row.id)]);
@@ -1497,12 +1651,14 @@ export default function HopeTripApp() {
           const rows = (data ?? []) as unknown as CloudPost[];
           const authorIds = [...new Set(rows.map(row => row.author_id).filter(Boolean))] as string[];
           let names = new Map<string, string>();
+          let avatars = new Map<string, string | null>();
           if (authorIds.length) {
-            const { data: profiles } = await supabase.from("profiles").select("id, display_name").in("id", authorIds);
+            const { data: profiles } = await supabase.from("profiles").select("id, display_name, avatar_url").in("id", authorIds);
             names = new Map((profiles ?? []).map(profile => [profile.id, profile.display_name?.trim() || "旅伴"]));
+            avatars = new Map((profiles ?? []).map(profile => [profile.id, profile.avatar_url ?? null]));
           }
           if (!active) return;
-          setCloudPosts({ items: rows.map(row => ({ ...row, author_name: row.author_id ? names.get(row.author_id) || "旅伴" : "旅伴" })), loading: false, error: "", loaded: true });
+          setCloudPosts({ items: rows.map(row => ({ ...row, author_name: row.author_id ? names.get(row.author_id) || "旅伴" : "旅伴", author_avatar_url: row.author_id ? avatars.get(row.author_id) ?? null : null })), loading: false, error: "", loaded: true });
         })
         .catch(error => {
           if (active) setCloudPosts({ items: [], loading: false, error: friendlyCloudError(error, "讀取社群貼文失敗，請稍後再試。"), loaded: true });
@@ -1720,7 +1876,7 @@ export default function HopeTripApp() {
         .insert({ author_id: authUserId, place_name: place, description })
         .select("id, author_id, place_name, description, address, image_url, created_at").single();
       if (error) throw error;
-      setCloudPosts(current => ({ ...current, items: [{ ...(data as CloudPost), author_name: profileDisplayName }, ...current.items] }));
+      setCloudPosts(current => ({ ...current, items: [{ ...(data as CloudPost), author_name: profileDisplayName, author_avatar_url: avatarUrl }, ...current.items] }));
       setModal("");
       showToast("景點分享已發布到碰碰小社群 🌷");
     } catch (error) {
@@ -1893,11 +2049,11 @@ export default function HopeTripApp() {
       <div className="nav-caption">一起去旅行</div>
       <nav className="side-nav">{navItems.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={() => setMobileMenu(false)} className={`nav-link ${(section === "home" ? href === "/" : href === `/${section}`) ? "selected" : ""}`}><Icon size={18} strokeWidth={1.8}/>{label}{label === "旅行聊天室" && <span className="nav-dot"/>}</Link>)}</nav>
       <div className="sidebar-trip"><div className="sidebar-trip-top"><span className="mini-emoji">{activeTrip.emoji}</span><span className="live-dot"/></div><p>最近的小旅行</p><strong>{activeTrip.name}</strong><span>{activeTrip.source === "supabase" ? "雲端旅行空間" : isTemplateTrip(activeTrip) ? "範例模板（不是你的旅行）" : "本機旅行副本"}</span><Link href={`/trip/${activeTrip.id}`}>打開旅行空間 <ArrowRight size={14}/></Link></div>
-      <div className="sidebar-bottom"><Link href="/profile" className={`nav-link ${section === "profile" ? "selected" : ""}`}><Settings size={18}/>個人資料</Link><div className="demo-label"><span/>{cloudMode ? "雲端旅行模式" : "Demo 展示模式"}</div></div>
+      <div className="sidebar-bottom"><Link href="/profile" className={`nav-link ${section === "profile" ? "selected" : ""}`}><AvatarImg className="sidebar-avatar" src={avatarUrl ?? (avatar.startsWith("data:image/") ? avatar : null)} fallback={avatar.startsWith("data:image/") ? "🌼" : avatar}/>個人資料</Link><div className="demo-label"><span/>{cloudMode ? "雲端旅行模式" : "Demo 展示模式"}</div></div>
     </aside>
 
     <main className="main-area">
-      <header className="topbar"><button className="icon-button mobile-menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="開啟導覽"><Menu size={21}/></button><div className="crumb">好碰遊 <span>/</span> <b>{title}</b></div><div className="top-actions"><button className="icon-button" onClick={toggleSound} aria-label={soundOn ? "關閉音效" : "開啟音效"} title={soundOn ? "音效：開" : "音效：關"}>{soundOn ? <Volume2 size={19}/> : <VolumeX size={19}/>}</button><div className="notification-wrap" ref={notificationRef}><button className="icon-button notification" onClick={() => setNotificationsOpen(open => !open)} aria-label={myInvitations.length ? `通知，有 ${myInvitations.length} 份旅行邀請` : "通知"} aria-haspopup="dialog" aria-expanded={notificationsOpen}><Bell size={19}/>{myInvitations.length > 0 && <span className="notification-badge">{myInvitations.length}</span>}</button>{notificationsOpen && <div className="notification-panel" role="dialog" aria-label="通知"><div className="notification-head"><b>通知</b><button className="icon-button" onClick={() => setNotificationsOpen(false)} aria-label="關閉通知"><X size={16}/></button></div>{!authUserId ? <div className="notification-empty"><span>🔔</span><p>登入後就可以在這裡查看旅行邀請通知。</p><Link className="btn primary" href="/login" onClick={() => setNotificationsOpen(false)}>前往登入</Link></div> : myInvitationsLoading ? <p className="notification-note">正在查看寄給你的邀請…</p> : myInvitationsError ? <p className="auth-feedback error" role="alert">{myInvitationsError}</p> : myInvitations.length ? <div className="notification-list">{myInvitations.map(invitation => <div className="notification-item" key={invitation.invitation_id}><b>{invitation.trip_name}</b><span>{invitation.owner_name} 邀請你一起出發{invitation.destination ? ` · ${invitation.destination}` : ""}</span><div className="notification-actions"><button className="btn primary" disabled={invitationActionId !== null} onClick={() => acceptTripInvitation(invitation.invitation_id)}>{invitationActionId === invitation.invitation_id ? "處理中…" : "接受邀請"}</button><button className="btn secondary" disabled={invitationActionId !== null} onClick={() => declineTripInvitation(invitation.invitation_id)}>婉拒</button></div></div>)}</div> : <div className="notification-empty"><span>🌱</span><p>目前沒有新通知。朋友邀請你一起出發時，會顯示在這裡。</p></div>}{authUserId && ownerInvitations.length > 0 && <div className="notification-sent"><b>你發出的待接受邀請</b>{ownerInvitations.map(invitation => <span key={invitation.invitation_id}>{invitation.invitee_email} · 待接受</span>)}</div>}</div>}</div><Link href="/profile" className="user-chip"><span className="avatar">{avatar}</span><span>嗨，{profileDisplayName || "旅伴"}</span><ChevronDown size={14}/></Link></div></header>
+      <header className="topbar"><button className="icon-button mobile-menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="開啟導覽"><Menu size={21}/></button><div className="crumb">好碰遊 <span>/</span> <b>{title}</b></div><div className="top-actions"><button className="icon-button" onClick={toggleSound} aria-label={soundOn ? "關閉音效" : "開啟音效"} title={soundOn ? "音效：開" : "音效：關"}>{soundOn ? <Volume2 size={19}/> : <VolumeX size={19}/>}</button><div className="notification-wrap" ref={notificationRef}><button className="icon-button notification" onClick={() => setNotificationsOpen(open => !open)} aria-label={myInvitations.length ? `通知，有 ${myInvitations.length} 份旅行邀請` : "通知"} aria-haspopup="dialog" aria-expanded={notificationsOpen}><Bell size={19}/>{myInvitations.length > 0 && <span className="notification-badge">{myInvitations.length}</span>}</button>{notificationsOpen && <div className="notification-panel" role="dialog" aria-label="通知"><div className="notification-head"><b>通知</b><button className="icon-button" onClick={() => setNotificationsOpen(false)} aria-label="關閉通知"><X size={16}/></button></div>{!authUserId ? <div className="notification-empty"><span>🔔</span><p>登入後就可以在這裡查看旅行邀請通知。</p><Link className="btn primary" href="/login" onClick={() => setNotificationsOpen(false)}>前往登入</Link></div> : myInvitationsLoading ? <p className="notification-note">正在查看寄給你的邀請…</p> : myInvitationsError ? <p className="auth-feedback error" role="alert">{myInvitationsError}</p> : myInvitations.length ? <div className="notification-list">{myInvitations.map(invitation => <div className="notification-item" key={invitation.invitation_id}><b>{invitation.trip_name}</b><span>{invitation.owner_name} 邀請你一起出發{invitation.destination ? ` · ${invitation.destination}` : ""}</span><div className="notification-actions"><button className="btn primary" disabled={invitationActionId !== null} onClick={() => acceptTripInvitation(invitation.invitation_id)}>{invitationActionId === invitation.invitation_id ? "處理中…" : "接受邀請"}</button><button className="btn secondary" disabled={invitationActionId !== null} onClick={() => declineTripInvitation(invitation.invitation_id)}>婉拒</button></div></div>)}</div> : <div className="notification-empty"><span>🌱</span><p>目前沒有新通知。朋友邀請你一起出發時，會顯示在這裡。</p></div>}{authUserId && ownerInvitations.length > 0 && <div className="notification-sent"><b>你發出的待接受邀請</b>{ownerInvitations.map(invitation => <span key={invitation.invitation_id}>{invitation.invitee_email} · 待接受</span>)}</div>}</div>}</div><Link href="/profile" className="user-chip"><AvatarImg className="avatar" src={avatarUrl ?? (avatar.startsWith("data:image/") ? avatar : null)} fallback={avatar.startsWith("data:image/") ? "🌼" : avatar}/><span>嗨，{profileDisplayName || "旅伴"}</span><ChevronDown size={14}/></Link></div></header>
       {mobileMenu && <button className="mobile-scrim" onClick={() => setMobileMenu(false)} aria-label="關閉導覽"/>}
       <div className="page-content page-enter" key={pathname}>
         {section === "home" && <Dashboard displayName={profileDisplayName} trips={visibleTrips} onCreate={openTripCreator} invitations={myInvitations} invitationsLoading={myInvitationsLoading} invitationsError={myInvitationsError} onAcceptInvitation={acceptTripInvitation} onDeclineInvitation={declineTripInvitation} invitationActionId={invitationActionId} />}
@@ -1921,7 +2077,7 @@ export default function HopeTripApp() {
         {section === "community" && <CommunityPage posts={posts} cloudPosts={cloudPosts} favoritePostIds={favoritePostIds} signedIn={Boolean(authUserId)} supabaseConfigured={supabaseConfigured} onAdd={() => authUserId ? setModal("post") : router.push("/login")} onLike={id => setPosts(posts.map(p => p.id === id ? {...p, liked: !p.liked} : p))} onToggleFavorite={toggleFavorite} toast={showToast} />}
         {section === "templates" && <TemplatesPage onUseTemplate={useTemplate} copyingTemplateId={copyingTemplateId} signedIn={Boolean(authUserId)} onOpenRecap={openRecap} />}
         {section === "recap" && <RecapPage trip={recapTrip} options={recapOptions} selectedKey={recapOption.key} onSelect={(key) => { setRecapTripKey(key); try { localStorage.setItem("hope-trip-recap-trip", key); } catch { /* 忽略 */ } const opt = recapOptions.find(o => o.key === key); if (opt?.trip.source === "supabase") setSelectedTripId(String(opt.trip.id)); else if (opt && typeof opt.trip.id === "number") setDemoTripId(opt.trip.id); }} spots={recapSpots} expenseTotal={recapExpenseTotal} photos={recapPhotos} toast={showToast} />}
-        {section === "profile" && <ProfilePage avatar={avatar} displayName={profileDisplayName} setAvatar={setAvatar} toast={showToast} onSignOut={signOut} onInvitations={() => setNotificationsOpen(true)} />}
+        {section === "profile" && <ProfilePage avatar={avatar} avatarUrl={avatarUrl} avatarSaving={avatarSaving} signedIn={Boolean(authUserId)} displayName={profileDisplayName} onUploadAvatar={uploadAvatar} onRemoveAvatar={removeAvatar} toast={showToast} onSignOut={signOut} onInvitations={() => setNotificationsOpen(true)} />}
         {!["home", "trips", "trip", "itinerary", "expenses", "album", "diary", "chat", "community", "templates", "recap", "profile"].includes(section) && (
           <div className="empty-state not-found-state">
             <span className="not-found-emoji">🧭</span>
@@ -1941,7 +2097,7 @@ export default function HopeTripApp() {
 
 function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) { return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p className="muted">{description}</p></div>{action}</div>; }
 function Button({ children, onClick, secondary = false }: { children: ReactNode; onClick: () => void; secondary?: boolean }) { return <button onClick={onClick} className={`btn ${secondary ? "secondary" : "primary"}`}>{children}</button>; }
-function TripCover({ trip, small = false }: { trip: Trip; small?: boolean }) { return <div className={`trip-cover ${trip.tone} ${small ? "small" : ""}`} style={{ backgroundImage: coverBackground(trip.cover, trip.place, "linear-gradient(180deg, transparent, rgba(43,56,48,.36))") }}><span className="cover-place"><MapPin size={13}/>{trip.place}</span><span className="cover-sticker">{trip.emoji}</span></div>; }
+function TripCover({ trip, small = false }: { trip: Trip; small?: boolean }) { return <div className={`trip-cover ${trip.tone} ${small ? "small" : ""}`} style={{ backgroundImage: coverBackground(trip.cover, trip.place, "linear-gradient(180deg, transparent, rgba(43,56,48,.36))", trip.coverUrl) }}><span className="cover-place"><MapPin size={13}/>{trip.place}</span><span className="cover-sticker">{trip.emoji}</span></div>; }
 function Dashboard({ displayName, trips, onCreate, invitations, invitationsLoading, invitationsError, onAcceptInvitation, onDeclineInvitation, invitationActionId }: { displayName: string; trips: Trip[]; onCreate: () => void; invitations: MyTripInvitation[]; invitationsLoading: boolean; invitationsError: string; onAcceptInvitation: (id: string) => void; onDeclineInvitation: (id: string) => void; invitationActionId: string | null }) {
   const ownTrips = trips.filter(trip => !isTemplateTrip(trip));
   const shownTrips = (ownTrips.length ? ownTrips : starterTrips).slice(0, 3);
@@ -1978,7 +2134,7 @@ function TripPage({ trip, members, membersLoading, membersError, isOwner, invita
   const cloudTrip = trip.source === "supabase";
   const template = isTemplateTrip(trip);
   const ended = Boolean(trip.end) && trip.end < todayLocal();
-  return <><div className="detail-cover" style={{ backgroundImage: coverBackground(trip.cover, trip.place, "linear-gradient(90deg, rgba(39,52,45,.72), rgba(39,52,45,.05))") }}><Link href="/trips" className="cover-back"><ArrowLeft size={16}/> 我的旅行</Link><div className="detail-cover-copy"><span className="status-pill soon">{cloudTrip ? "雲端旅行空間" : template ? "範例模板 · 不是你的旅行" : "本機旅行副本"}</span><h1>{trip.emoji} {trip.name}</h1><p><MapPin size={16}/>{trip.place} <span>·</span> <CalendarDays size={16}/>{trip.dates}</p></div>{!template && (!cloudTrip || isOwner) && <button className="cover-share cover-style-btn" onClick={onEditStyle}>🎨 換標誌與背景</button>}{cloudTrip && isOwner && <button className="cover-share" onClick={onInvite}><Share2 size={16}/> 邀請朋友加入</button>}</div><div className="trip-detail-grid"><div><section className="detail-panel"><div className="panel-heading"><div><p className="eyebrow">OUR LITTLE PLAN</p><h2>旅行小檔案</h2></div></div><p className="detail-description">{trip.description}</p><div className="detail-stats"><div><span>{template ? "建議旅伴" : "旅伴"}</span><b><Users size={16}/> {cloudTrip ? members.length : trip.people} 位</b></div><div><span>旅行日期</span><b><CalendarDays size={16}/> {trip.dates || "尚未設定"}</b></div><div><span>旅程狀態</span><b><span className="status-dot"/> {ended ? "已結束" : "規劃中"}</b></div></div></section><section className="detail-panel"><div className="panel-heading"><div><p className="eyebrow">YOUR TRAVEL BUDDIES</p><h2>這次一起出發</h2></div>{cloudTrip && isOwner && <button className="btn primary invite-friend-btn" onClick={onInvite}>+ 邀請朋友</button>}</div>{template ? <><p className="muted">這是內建範例模板，沒有連結雲端成員。喜歡這趟行程的話，一鍵複製成你的旅行吧！</p><button className="btn primary" onClick={() => onUseTemplate(trip)} disabled={copyingTemplateId !== null}>{copyingTemplateId === Number(trip.id) ? "正在複製模板…" : "用這個模板建立我的旅行"}</button></> : !cloudTrip ? <p className="muted">這是本機旅行副本，只存在這台裝置的瀏覽器。</p> : membersLoading ? <p className="trip-load-message">正在讀取旅伴名單…</p> : membersError ? <p className="auth-feedback error" role="alert">{membersError}</p> : members.length ? <div className="member-list">{members.map((member, i) => <div className="member" key={member.user_id}><span className={`member-avatar a${i % 4}`}>{safeImageUrl(member.avatar_url) ? <span role="img" aria-label="旅伴頭像" style={{ backgroundImage: `url("${safeImageUrl(member.avatar_url)}")` }}/> : ["🌼", "🐻", "🐱", "🍀"][i % 4]}</span><b>{member.display_name || "旅伴"}</b><span className={`owner-tag ${member.role === "owner" ? "" : "member-tag"}`}>{member.role === "owner" ? "管理者" : "成員"}</span></div>)}</div> : <div className="empty-state">🌱<b>目前讀不到成員資料</b><span>請確認你已加入這趟旅行。</span></div>}{cloudTrip && isOwner && <p className="muted invite-help">邀請朋友時輸入他的 Email（還沒註冊也可以先邀請）。網站不會寄 Email，請把網站網址傳給朋友，請他用同一個 Email 註冊登入，再點右上角小鈴鐺接受邀請。</p>}{cloudTrip && isOwner && <div className="pending-invitations"><h3>待接受邀請 <span>{invitations.length}</span></h3>{invitationsError ? <p className="auth-feedback error" role="alert">{invitationsError}</p> : invitations.length ? invitations.map(invitation => <div className="pending-invitation" key={invitation.invitation_id}><div><b>{invitation.invitee_name}</b><span>{invitation.invitee_email}</span></div><small>待接受</small></div>) : <p className="muted">目前沒有待接受邀請。</p>}</div>}{cloudTrip && !isOwner && !membersLoading && <p className="muted member-permission-note">你是這趟旅行的成員，可以和旅伴一起規劃。</p>}</section></div><div className="detail-side"><section className="next-plan-card"><span className="eyebrow">UP NEXT</span><h3>行程正在長大中 🌱</h3><p>先把期待的景點收進每日行程吧！</p><Button onClick={onOpenItinerary}>前往行程管理 <ArrowRight size={15}/></Button></section><section className="detail-panel quick-links"><p className="eyebrow">TRIP SPACE</p><Link href="/expenses"><Wallet size={17}/> 共同記帳 <ArrowRight size={14}/></Link><Link href="/album"><Album size={17}/> 旅行相簿 <ArrowRight size={14}/></Link><Link href="/chat"><MessageCircle size={17}/> 旅伴聊天室 <ArrowRight size={14}/></Link><button className="quick-link-button" onClick={onOpenRecap}><Camera size={17}/> {ended ? "看旅行回顧" : "產生旅行回顧"} <ArrowRight size={14}/></button></section></div></div></>;
+  return <><div className="detail-cover" style={{ backgroundImage: coverBackground(trip.cover, trip.place, "linear-gradient(90deg, rgba(39,52,45,.72), rgba(39,52,45,.05))", trip.coverUrl) }}><Link href="/trips" className="cover-back"><ArrowLeft size={16}/> 我的旅行</Link><div className="detail-cover-copy"><span className="status-pill soon">{cloudTrip ? "雲端旅行空間" : template ? "範例模板 · 不是你的旅行" : "本機旅行副本"}</span><h1>{trip.emoji} {trip.name}</h1><p><MapPin size={16}/>{trip.place} <span>·</span> <CalendarDays size={16}/>{trip.dates}</p></div>{!template && (!cloudTrip || isOwner) && <button className="cover-share cover-style-btn" onClick={onEditStyle}>🎨 換標誌與背景</button>}{cloudTrip && isOwner && <button className="cover-share" onClick={onInvite}><Share2 size={16}/> 邀請朋友加入</button>}</div><div className="trip-detail-grid"><div><section className="detail-panel"><div className="panel-heading"><div><p className="eyebrow">OUR LITTLE PLAN</p><h2>旅行小檔案</h2></div></div><p className="detail-description">{trip.description}</p><div className="detail-stats"><div><span>{template ? "建議旅伴" : "旅伴"}</span><b><Users size={16}/> {cloudTrip ? members.length : trip.people} 位</b></div><div><span>旅行日期</span><b><CalendarDays size={16}/> {trip.dates || "尚未設定"}</b></div><div><span>旅程狀態</span><b><span className="status-dot"/> {ended ? "已結束" : "規劃中"}</b></div></div></section><section className="detail-panel"><div className="panel-heading"><div><p className="eyebrow">YOUR TRAVEL BUDDIES</p><h2>這次一起出發</h2></div>{cloudTrip && isOwner && <button className="btn primary invite-friend-btn" onClick={onInvite}>+ 邀請朋友</button>}</div>{template ? <><p className="muted">這是內建範例模板，沒有連結雲端成員。喜歡這趟行程的話，一鍵複製成你的旅行吧！</p><button className="btn primary" onClick={() => onUseTemplate(trip)} disabled={copyingTemplateId !== null}>{copyingTemplateId === Number(trip.id) ? "正在複製模板…" : "用這個模板建立我的旅行"}</button></> : !cloudTrip ? <p className="muted">這是本機旅行副本，只存在這台裝置的瀏覽器。</p> : membersLoading ? <p className="trip-load-message">正在讀取旅伴名單…</p> : membersError ? <p className="auth-feedback error" role="alert">{membersError}</p> : members.length ? <div className="member-list">{members.map((member, i) => <div className="member" key={member.user_id}><span className={`member-avatar a${i % 4}`}>{safeImageUrl(member.avatar_url) ? <span role="img" aria-label="旅伴頭像" style={{ backgroundImage: `url("${safeImageUrl(member.avatar_url)}")` }}/> : ["🌼", "🐻", "🐱", "🍀"][i % 4]}</span><b>{member.display_name || "旅伴"}</b><span className={`owner-tag ${member.role === "owner" ? "" : "member-tag"}`}>{member.role === "owner" ? "管理者" : "成員"}</span></div>)}</div> : <div className="empty-state">🌱<b>目前讀不到成員資料</b><span>請確認你已加入這趟旅行。</span></div>}{cloudTrip && isOwner && <p className="muted invite-help">邀請朋友時輸入他的 Email（還沒註冊也可以先邀請）。網站不會寄 Email，請把網站網址傳給朋友，請他用同一個 Email 註冊登入，再點右上角小鈴鐺接受邀請。</p>}{cloudTrip && isOwner && <div className="pending-invitations"><h3>待接受邀請 <span>{invitations.length}</span></h3>{invitationsError ? <p className="auth-feedback error" role="alert">{invitationsError}</p> : invitations.length ? invitations.map(invitation => <div className="pending-invitation" key={invitation.invitation_id}><div><b>{invitation.invitee_name}</b><span>{invitation.invitee_email}</span></div><small>待接受</small></div>) : <p className="muted">目前沒有待接受邀請。</p>}</div>}{cloudTrip && !isOwner && !membersLoading && <p className="muted member-permission-note">你是這趟旅行的成員，可以和旅伴一起規劃。</p>}</section></div><div className="detail-side"><section className="next-plan-card"><span className="eyebrow">UP NEXT</span><h3>行程正在長大中 🌱</h3><p>先把期待的景點收進每日行程吧！</p><Button onClick={onOpenItinerary}>前往行程管理 <ArrowRight size={15}/></Button></section><section className="detail-panel quick-links"><p className="eyebrow">TRIP SPACE</p><Link href="/expenses"><Wallet size={17}/> 共同記帳 <ArrowRight size={14}/></Link><Link href="/album"><Album size={17}/> 旅行相簿 <ArrowRight size={14}/></Link><Link href="/chat"><MessageCircle size={17}/> 旅伴聊天室 <ArrowRight size={14}/></Link><button className="quick-link-button" onClick={onOpenRecap}><Camera size={17}/> {ended ? "看旅行回顧" : "產生旅行回顧"} <ArrowRight size={14}/></button></section></div></div></>;
 }
 // 範例旅行模板：內建三趟與使用者自己的旅行清楚區隔，可瀏覽並一鍵複製。
 function TemplateCard({ trip, onUseTemplate, copying, signedIn, compact = false, onOpenRecap }: {
@@ -2079,7 +2235,7 @@ function RecapPage({ trip, options, selectedKey, onSelect, spots, expenseTotal, 
       <label className="demo-trip-select">選擇旅行<select aria-label="選擇要回顧的旅行" value={selectedKey} onChange={e => onSelect(e.target.value)}>
         {options.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
       </select></label></div>
-    <section className="recap-hero" style={{ backgroundImage: coverBackground(trip.cover, trip.place, "linear-gradient(90deg, rgba(39,52,45,.78), rgba(39,52,45,.18))") }}>
+    <section className="recap-hero" style={{ backgroundImage: coverBackground(trip.cover, trip.place, "linear-gradient(90deg, rgba(39,52,45,.78), rgba(39,52,45,.18))", trip.coverUrl) }}>
       <span className="status-pill soon">{template ? "範例模板" : ended ? "旅行已結束" : "回顧預覽"}</span>
       <h2>{trip.name}</h2><p>{trip.place} · {trip.dates}</p>
     </section>
@@ -2373,7 +2529,7 @@ function CloudChatPage({ trip, cloudTrips, onSelectTrip, messages, loading, erro
                 mine: msgReactions.some(r => r.emoji === emoji && r.user_id === currentUserId),
               })).filter(item => item.count > 0);
               return <div className={`chat-message ${mine ? "mine" : ""}`} key={msg.id}>
-                {!mine && <span className={`chat-avatar a${i % 3}`}>{["🌼", "🐻", "🐱"][i % 3]}</span>}
+                {!mine && <AvatarImg className={`chat-avatar a${i % 3}`} src={members.find(m => m.user_id === msg.sender_id)?.avatar_url} fallback={["🌼", "🐻", "🐱"][i % 3]}/>}
                 <div className="chat-bubble-wrap">
                   {!mine && <span className="chat-author">{nameOf(msg.sender_id)}</span>}
                   <div className="chat-bubble">
@@ -2540,7 +2696,7 @@ function CommunityPage({ posts, cloudPosts, favoritePostIds, signedIn, supabaseC
             <div className="post-place"><MapPin size={14}/>{post.place_name}</div>
             <p>{post.description || "（沒有描述）"}</p>
             {post.address && <p className="post-address">{post.address}</p>}
-            <div className="post-foot"><span className="post-author-avatar">🌼</span><span>{post.author_name || "旅伴"} 分享 · {new Date(post.created_at).toLocaleDateString("zh-TW")}</span>
+            <div className="post-foot"><AvatarImg className="post-author-avatar" src={post.author_avatar_url} fallback="🌼"/><span>{post.author_name || "旅伴"} 分享 · {new Date(post.created_at).toLocaleDateString("zh-TW")}</span>
             <a href={mapsUrl(post.place_name, post.address)} target="_blank" rel="noopener noreferrer" aria-label="在地圖上看這個景點"><MapPin size={14}/></a></div>
           </div>
         </article>;
@@ -2549,7 +2705,15 @@ function CommunityPage({ posts, cloudPosts, favoritePostIds, signedIn, supabaseC
     : <><p className="template-note">下方是範例貼文（Demo），不是真實社群資料。</p><div className="post-grid">{posts.map(post=><article className="post-card" key={post.id}><div className="post-art"><div className="post-art-emoji">{post.emoji}</div><span className="post-tag"><Star size={12}/>{post.rating}</span><button className="post-save" onClick={()=>onLike(post.id)} aria-label="收藏景點"><Heart size={17} fill={post.liked?"currentColor":"none"}/></button></div><div className="post-content"><div className="post-place"><MapPin size={14}/>{post.place}</div><p>{post.description}</p><div className="post-foot"><span className="post-author-avatar">{post.author === "你" ? "🌼" : post.author === "米米" ? "🐱" : "🐻"}</span><span>{post.author} 分享（範例）</span><button onClick={()=>toast(`已複製「${post.place}」分享連結`) }><Share2 size={14}/></button></div></div></article>)}</div></>}
   </>;
 }
-function ProfilePage({ avatar, displayName, setAvatar, toast, onSignOut, onInvitations }: { avatar:string; displayName: string; setAvatar:(s:string)=>void; toast:(s:string)=>void; onSignOut:()=>void; onInvitations:()=>void }) { return <><PageHeading eyebrow="A LITTLE ABOUT YOU" title="我的個人資料" description="讓旅伴更認識你，也可以換一個喜歡的頭像。"/><section className="profile-card"><div className="profile-cover"><span>✦</span><span>☁</span><span>✿</span></div><div className="profile-main"><div className="profile-avatar-wrap"><div className="profile-avatar">{avatar}</div><label className="avatar-edit" title="選擇頭像">✎<input type="file" accept="image/*" onChange={e=>{if(e.target.files?.[0]){const reader=new FileReader();reader.onload=()=>{setAvatar("🖼️");toast("頭像 Demo 預覽已更新");};reader.readAsDataURL(e.target.files[0]);}}}/></label></div><button className="btn secondary edit-profile" onClick={()=>toast("個人資料編輯表單將在下一步補上 ✨")}><Settings size={15}/> 編輯資料</button><h2>{displayName || "旅伴"} <span>🌼</span></h2><p className="profile-handle">好碰遊旅伴 · 讓旅途回憶慢慢累積</p><p className="profile-bio">喜歡慢慢走、到處吃，也喜歡把旅途的小事記下來。<br/>下次想去：北海道看雪 ❄️</p><div className="profile-stats"><div><b>3</b><span>趟旅行</span></div><div><b>12</b><span>收藏景點</span></div><div><b>8</b><span>分享貼文</span></div></div><div className="profile-section"><p className="eyebrow">ACCOUNT SETTINGS</p><button onClick={()=>toast("目前為 Demo 模式，設定不會同步至雲端")}><span><Settings size={17}/>帳號設定</span><ChevronRight size={16}/></button><button onClick={onInvitations}><span><Bell size={17}/>旅行邀請通知</span><ChevronRight size={16}/></button><button onClick={()=>toast("Demo 帳號目前已登入")}><span><CircleHelp size={17}/>使用說明</span><ChevronRight size={16}/></button><button onClick={onSignOut}><span><LogOut size={17}/>登出帳號</span><ChevronRight size={16}/></button></div></div></section></>; }
+function ProfilePage({ avatar, avatarUrl, avatarSaving, signedIn, displayName, onUploadAvatar, onRemoveAvatar, toast, onSignOut, onInvitations }: { avatar:string; avatarUrl: string | null; avatarSaving: boolean; signedIn: boolean; displayName: string; onUploadAvatar:(f:File)=>void; onRemoveAvatar:()=>void; toast:(s:string)=>void; onSignOut:()=>void; onInvitations:()=>void }) {
+  const avatarSrc = avatarUrl ?? (avatar.startsWith("data:image/") ? avatar : null);
+  return <><PageHeading eyebrow="A LITTLE ABOUT YOU" title="我的個人資料" description="讓旅伴更認識你，也可以換一張自己的頭像照片。"/><section className="profile-card"><div className="profile-cover"><span>✦</span><span>☁</span><span>✿</span></div><div className="profile-main"><div className="profile-avatar-wrap"><AvatarImg className="profile-avatar" src={avatarSrc} fallback={avatar.startsWith("data:image/") ? "🌼" : avatar}/><label className="avatar-edit" title="上傳頭像照片">✎<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={avatarSaving} onChange={e=>{const f=e.target.files?.[0]; if(f) onUploadAvatar(f); e.target.value="";}}/></label></div>
+  <div className="avatar-actions">
+    <label className="btn secondary">{avatarSaving ? "正在上傳…" : "📷 上傳頭像照片"}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden disabled={avatarSaving} onChange={e=>{const f=e.target.files?.[0]; if(f) onUploadAvatar(f); e.target.value="";}}/></label>
+    {avatarSrc && <button className="btn secondary" type="button" disabled={avatarSaving} onClick={onRemoveAvatar}>移除頭像</button>}
+  </div>
+  <p className="muted avatar-note">{signedIn ? "頭像會存到雲端，聊天、成員列表和社群裡旅伴都看得到（JPG／PNG／WebP／GIF，2MB 以內）。" : "目前未登入，頭像只存在這台裝置；登入後上傳會同步給旅伴。"}</p>
+  <h2>{displayName || "旅伴"} <span>🌼</span></h2><p className="profile-handle">好碰遊旅伴 · 讓旅途回憶慢慢累積</p><p className="profile-bio">喜歡慢慢走、到處吃，也喜歡把旅途的小事記下來。<br/>下次想去：北海道看雪 ❄️</p><div className="profile-stats"><div><b>3</b><span>趟旅行</span></div><div><b>12</b><span>收藏景點</span></div><div><b>8</b><span>分享貼文</span></div></div><div className="profile-section"><p className="eyebrow">ACCOUNT SETTINGS</p><button onClick={()=>toast(signedIn ? "帳號設定目前以頭像上傳為主，其他設定之後補上 ✨" : "目前為 Demo 模式，設定不會同步至雲端")}><span><Settings size={17}/>帳號設定</span><ChevronRight size={16}/></button><button onClick={onInvitations}><span><Bell size={17}/>旅行邀請通知</span><ChevronRight size={16}/></button><button onClick={()=>toast("有問題就截圖問哈哈，他會陪你弄好 🥹")}><span><CircleHelp size={17}/>使用說明</span><ChevronRight size={16}/></button><button onClick={onSignOut}><span><LogOut size={17}/>登出帳號</span><ChevronRight size={16}/></button></div></div></section></>; }
 function InviteForm({ email, setEmail, onSubmit, saving, error, tripName, lastInvitedEmail, onCopyMessage }: { email: string; setEmail: (value: string) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; saving: boolean; error: string; tripName: string; lastInvitedEmail: string; onCopyMessage: () => void }) { return <><p className="eyebrow">INVITE A TRAVEL BUDDY</p><h2>邀請朋友加入「{tripName}」</h2><p className="muted">輸入朋友的電子郵件（還沒註冊也可以先邀請）。網站不會寄送 Email：請把網站網址傳給朋友，請他用同一個 Email 註冊或登入，再點右上角小鈴鐺通知接受邀請。</p>{lastInvitedEmail ? <div className="invite-success" role="status"><b>邀請已建立 ✉️</b><span>已邀請 {lastInvitedEmail}。複製下面的訊息貼給朋友，他登入後就能在小鈴鐺通知裡接受。</span><button className="btn primary full" type="button" onClick={onCopyMessage}>複製邀請訊息</button></div> : null}<form className="stack-form modal-form" onSubmit={onSubmit}><label>朋友的電子郵件<input name="invitee_email" required type="email" maxLength={320} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="friend@example.com"/></label>{error && <p className="auth-feedback error" role="alert">{error}</p>}<button className="btn primary full" type="submit" disabled={saving}>{saving ? "正在建立邀請…" : lastInvitedEmail ? "再邀請一位朋友" : "送出邀請 ✉️"}</button>{!lastInvitedEmail && <button className="btn secondary full" type="button" onClick={onCopyMessage}>先複製邀請訊息給朋友</button>}</form></>; }
 function ModalForm({ type, onTrip, onExpense, onDiary, onPlan, onPost }: { type:string; onTrip:(e:FormEvent<HTMLFormElement>)=>void; onExpense:(e:FormEvent<HTMLFormElement>)=>void; onDiary:(e:FormEvent<HTMLFormElement>)=>void; onPlan:(e:FormEvent<HTMLFormElement>)=>void; onPost:(e:FormEvent<HTMLFormElement>)=>void }) { const config: Record<string,{eyebrow:string;title:string;desc:string;submit:string}> = {trip:{eyebrow:"A NEW ADVENTURE",title:"建立一趟新旅行",desc:"先取個名字，再把喜歡的人邀進來。",submit:"建立旅行 ✨"},expense:{eyebrow:"TRIP WALLET",title:"記下一筆支出",desc:"每一筆小花費，都讓旅程更有記憶。",submit:"儲存支出"},diary:{eyebrow:"TRAVEL JOURNAL",title:"寫下今天的故事",desc:"留一點文字，給未來的自己回味。",submit:"收進旅行手帳"},post:{eyebrow:"SHARE A GOOD PLACE",title:"分享一個好地方",desc:"讓更多旅伴發現你喜歡的角落。",submit:"發布景點分享"},itinerary:{eyebrow:"ADD A STOP",title:"新增一個景點",desc:"先把想去的地方加進旅行地圖。",submit:"新增景點 ✨"}}; const c=config[type]; return <><p className="eyebrow">{c.eyebrow}</p><h2>{c.title}</h2><p className="muted">{c.desc}</p>{type==="trip"?<form className="stack-form modal-form" onSubmit={onTrip}><label>旅行名稱<input name="name" required placeholder="例如：沖繩海島放空日"/></label><label>目的地<input name="place" required placeholder="例如：日本・沖繩"/></label><div className="form-row"><label>開始日期<input name="start" type="date" required defaultValue="2027-03-01"/></label><label>結束日期<input name="end" type="date" required defaultValue="2027-03-03"/></label></div><label>旅行小描述<textarea name="description" placeholder="這次想一起做些什麼？" rows={2}/></label><button className="btn primary full">{c.submit}</button></form>:type==="expense"?<form className="stack-form modal-form" onSubmit={onExpense}><label>支出名稱<input name="title" required placeholder="例如：第一天晚餐"/></label><div className="form-row"><label>金額（新台幣）<input name="amount" required type="number" min="1" step="1" placeholder="0"/></label><label>分類<select name="category"><option>餐飲</option><option>交通</option><option>住宿</option><option>門票</option><option>購物</option><option>其他</option></select></label></div><label>付款人<select name="payer"><option>你</option><option>小安</option><option>阿哲</option><option>米米</option></select></label><button className="btn primary full">{c.submit}</button></form>:type==="diary"?<form className="stack-form modal-form" onSubmit={onDiary}><label>日記標題<input name="title" required placeholder="今天最想記住的事…"/></label><label>旅行故事<textarea name="body" rows={5} required placeholder="寫下今天遇見的風景、味道和心情…"/></label><button className="btn primary full">{c.submit}</button></form>:type==="post"?<form className="stack-form modal-form" onSubmit={onPost}><label>景點名稱<input name="place" required placeholder="例如：台東・多良車站"/></label><label>分享一下這裡<textarea name="description" required rows={4} placeholder="推薦什麼、什麼時候去最棒？"/></label><button className="btn primary full">{c.submit}</button></form>:<form className="stack-form modal-form" onSubmit={onPlan}><label>景點名稱<input name="name" required placeholder="例如：嵐山竹林小徑"/></label><label>地址／景點搜尋<PlaceSearchInput name="place" placeholder="輸入景點或地址，例如：嵐山竹林小徑"/></label><div className="form-row"><label>抵達時間<input name="time" type="time" defaultValue="10:00"/></label><label>預計停留<input name="duration" placeholder="約 1.5 小時"/></label></div><label>備註<textarea name="note" rows={2} placeholder="想記下的提醒…"/></label><button className="btn primary full">{c.submit}</button></form>}</>; }
 
@@ -2695,7 +2859,7 @@ function CloudExpensesPage({ trip, cloudTrips, onSelectTrip, expenses, shares, m
           <div className="total-expense"><div className="summary-icon"><Wallet size={20}/></div><span>旅行總支出</span><b>NT$ {total.toLocaleString()}</b><small>目前記錄 {expenses.length} 筆支出</small></div>
           {members.map((member, i) => (
             <div className="person-expense" key={member.user_id}>
-              <span className={`member-avatar a${i % 4}`}>{["🌼", "🐻", "🐱", "🍀"][i % 4]}</span>
+              <AvatarImg className={`member-avatar a${i % 4}`} src={member.avatar_url} fallback={["🌼", "🐻", "🐱", "🍀"][i % 4]}/>
               <small>{member.display_name || "旅伴"} 已付款</small>
               <b>NT$ {(paid.get(member.user_id) ?? 0).toLocaleString()}</b>
               <span className="paid-label">應分攤 NT$ {(owed.get(member.user_id) ?? 0).toLocaleString()}</span>
@@ -2882,7 +3046,7 @@ function TripStyleForm({ trip, onSubmit, saving, error }: { trip: Trip; onSubmit
     <p className="muted">替「{trip.name}」挑一個 emoji 標誌和封面背景。</p>
     <form className="stack-form modal-form" onSubmit={onSubmit}>
       <TripStylePicker emoji={emoji} setEmoji={setEmoji} cover={cover} setCover={setCover}
-        previewName={trip.name} previewPlace={trip.place}/>
+        previewName={trip.name} previewPlace={trip.place} initialCoverUrl={trip.coverUrl}/>
       {error && <p className="auth-feedback error" role="alert">{error}</p>}
       <button className="btn primary full" type="submit" disabled={saving}>{saving ? "正在儲存…" : "儲存標誌與背景 ✨"}</button>
     </form>

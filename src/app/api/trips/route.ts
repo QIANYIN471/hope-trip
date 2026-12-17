@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     const iconRaw = typeof values.icon === "string" ? values.icon.trim() : "";
     const icon = iconRaw && iconRaw.length <= 16 && !/[<>]/.test(iconRaw) ? iconRaw : "🧳";
     const coverStyleRaw = typeof values.cover_style === "string" ? values.cover_style.trim() : "";
-    const coverStyle = /^(gradient|photo):[a-z-]+$/.test(coverStyleRaw) ? coverStyleRaw : "gradient:mint";
+    const coverStyle = /^(gradient|photo):[a-z-]+$|^custom:upload$/.test(coverStyleRaw) ? coverStyleRaw : "gradient:mint";
     const startDate = typeof values.start_date === "string" && values.start_date ? values.start_date : null;
     const endDate = typeof values.end_date === "string" && values.end_date ? values.end_date : null;
 

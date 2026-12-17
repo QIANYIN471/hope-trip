@@ -84,8 +84,9 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
 9. `202612170003_invite_unregistered_and_decline.sql`：可先邀請尚未註冊的朋友（以 Email 待領）、小鈴鐺通知接受／婉拒邀請
 10. `202612170004_trip_icon_cover.sql`：旅行標誌 emoji（icon）與封面背景（cover_style）欄位
 11. `202612170005_chat_features.sql`：聊天相片／語音／位置／反應／回覆／編輯（messages 新欄位、message_reactions 表、trip-chat 私有 bucket）
+12. `202612170006_avatar_trip_cover.sql`：頭像上傳（avatars bucket）＋旅行背景圖上傳（trip-covers bucket、cover_style 允許 custom:upload）
 
-> 省事做法：`202612170002_run_this_once.sql` 已把第 7、8、9、10、11 份合併成一份，在 Supabase SQL Editor 整份貼上 Run 一次即可，可重複執行。
+> 省事做法：`202612170002_run_this_once.sql` 已把第 7、8、9、10、11、12 份合併成一份，在 Supabase SQL Editor 整份貼上 Run 一次即可，可重複執行。
 
 ## 頁面
 
@@ -100,7 +101,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
 - `/community` 碰碰小社群（公開貼文雲端化＋附近景點；未設定雲端時 Demo）
 - `/templates` 範例旅行模板（瀏覽＋一鍵複製）
 - `/recap` 旅行回顧（距離／花費／照片時間軸／分享摘要）
-- `/profile` 個人資料
+- `/profile` 個人資料（可上傳自己的頭像照片，登入後同步給旅伴）
 
 ## Demo 操作
 
