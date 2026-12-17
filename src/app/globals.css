@@ -440,3 +440,50 @@ input:focus,textarea:focus,select:focus{box-shadow:var(--ring)}
 .chat-lightbox-nav.prev{left:14px}.chat-lightbox-nav.next{right:14px}
 .chat-lightbox-count{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);color:#fff;font-size:13px;background:rgba(255,255,255,.14);padding:3px 12px;border-radius:999px}
 @media (prefers-reduced-motion:reduce){.chat-image-cell{transition:none}}
+
+/* 行程互動地圖＋聊天位置縮圖（OSM 圖磚） */
+.itinerary-map-card{background:#fffefa;border:1px solid #e6eee1;border-radius:18px;padding:12px;margin:14px 0;box-shadow:0 8px 24px rgba(65,82,70,.07)}
+.itinerary-map-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.itinerary-map-head>b{display:inline-flex;align-items:center;gap:7px;color:#33513c}
+.itinerary-map-actions{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
+.itinerary-map-actions a,.itinerary-map-actions button{display:inline-flex;align-items:center;gap:5px;border:1px solid #dce8d8;background:#f4f8f1;color:#3d6a4a;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer}
+.itinerary-map{position:relative;height:340px;margin-top:10px;border-radius:14px;overflow:hidden;background:#e9f0e4;touch-action:none;cursor:grab}
+.itinerary-map:active{cursor:grabbing}
+.itinerary-map-tile{position:absolute;width:256px;height:256px;max-width:none;user-select:none;pointer-events:none}
+.itinerary-map-line{position:absolute;inset:0;pointer-events:none}
+.itinerary-map-pin{position:absolute;transform:translate(-50%,-100%);width:28px;height:28px;border-radius:50% 50% 50% 4px;rotate:-45deg;border:2px solid #fff;background:#5b8a66;color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;cursor:pointer;box-shadow:0 4px 10px rgba(39,52,45,.3);z-index:3;padding:0}
+.itinerary-map-pin>*{rotate:45deg}
+.itinerary-map-pin.active{background:#e08a4c;scale:1.18;z-index:4}
+.itinerary-map-controls{position:absolute;right:10px;top:10px;display:grid;gap:6px;z-index:5}
+.itinerary-map-controls button{width:34px;height:34px;border:1px solid #dce8d8;border-radius:10px;background:rgba(255,255,255,.94);color:#33513c;display:grid;place-items:center;cursor:pointer;box-shadow:0 3px 9px rgba(65,82,70,.16)}
+.itinerary-map-popup{position:absolute;left:10px;bottom:24px;z-index:5;background:rgba(255,255,255,.96);border:1px solid #e0ebdb;border-radius:13px;padding:9px 12px;display:grid;gap:2px;max-width:min(300px,78%);box-shadow:0 8px 20px rgba(65,82,70,.18)}
+.itinerary-map-popup b{color:#2f4a38}
+.itinerary-map-popup span{font-size:12px;color:#7a8b7d}
+.itinerary-map-popup a{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:800;color:#3d7a52;text-decoration:none}
+.itinerary-map-attribution{position:absolute;right:6px;bottom:4px;z-index:4;font-size:10px;color:#5c6d60;background:rgba(255,255,255,.75);padding:1px 5px;border-radius:5px}
+.itinerary-map-fallback{position:absolute;inset:0;z-index:6;display:grid;place-content:center;gap:8px;text-align:center;background:rgba(244,248,241,.92);color:#33513c;padding:18px}
+.itinerary-map-fallback a{font-weight:800;color:#3d7a52}
+.itinerary-map-empty{margin-top:10px;border:1.5px dashed #cfdfc9;border-radius:14px;padding:26px 16px;display:grid;place-items:center;gap:5px;text-align:center;color:#7a8b7d;background:#fbfdf8}
+.itinerary-map-empty svg{color:#8aab8f}
+.itinerary-map-note{margin:9px 2px 0;font-size:12px;color:#879789}
+.itinerary-layout-single{grid-template-columns:minmax(0,1fr)}
+.plan-card{cursor:pointer}
+.plan-card-active{outline:2px solid #e8a56b;box-shadow:0 10px 26px rgba(224,138,76,.2)}
+.timeline-rail span{font-weight:800;color:#4a7055;font-size:13px}
+.timeline-rail span.rail-active{background:#f7dfc8;color:#a85f22}
+.chat-location-thumb{display:grid;gap:0;width:min(260px,68vw);text-decoration:none;border-radius:14px;overflow:hidden;border:1px solid #dfe9da;background:#fff}
+.chat-location-map{position:relative;display:block;height:150px;overflow:hidden;background:#e9f0e4}
+.chat-location-pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-92%);color:#d96c4f;filter:drop-shadow(0 3px 4px rgba(39,52,45,.35));z-index:2}
+.chat-location-caption{display:flex;align-items:center;gap:5px;padding:8px 11px;font-size:13px;font-weight:800;color:#2f5d3f}
+.empty-icon{color:#93b598}
+.auth-art{color:#5b8a66}
+.auth-art span{color:#e0a44c}
+.auth-art i{color:#9db8c9}
+.welcome-hand{color:#e0a44c;vertical-align:-4px;display:inline-flex}
+.cover-upload-label,.profile-name-flower{display:inline-flex;align-items:center;gap:5px}
+.profile-name-flower{color:#d98aa6;vertical-align:-2px}
+.template-meta span,.recap-stat span,.itinerary-map-head svg{vertical-align:-2px}
+.template-meta span{display:inline-flex;align-items:center;gap:4px}
+.recap-stat span{display:inline-flex;align-items:center;gap:5px}
+@media (max-width:640px){.itinerary-map{height:280px}}
+@media (prefers-reduced-motion:reduce){.itinerary-map-pin{transition:none}}

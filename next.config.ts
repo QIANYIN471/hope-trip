@@ -2,13 +2,13 @@ import type { NextConfig } from "next";
 
 // 資安標頭：降低 XSS、點擊劫持與資料外洩風險。
 // CSP 允許 Supabase 連線（Auth／資料庫／Realtime）、Unsplash 範例圖片，
-// 以及 OpenStreetMap Nominatim 地點搜尋（僅 connect-src，不嵌入地圖圖磚）；
+// OpenStreetMap Nominatim 地點搜尋（connect-src）與 OSM 地圖圖磚（img-src，行程地圖／位置縮圖）；
 // Next.js 內嵌 script/style 需要 'unsafe-inline'，其餘來源一律收緊。
 const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://images.unsplash.com https://*.supabase.co",
+  "img-src 'self' data: blob: https://images.unsplash.com https://*.supabase.co https://tile.openstreetmap.org",
   "font-src 'self' data:",
   // 聊天語音播放：Demo 本機錄音 blob: 與雲端 signed URL
   "media-src 'self' blob: https://*.supabase.co",
