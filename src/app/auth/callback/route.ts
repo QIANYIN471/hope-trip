@@ -11,12 +11,15 @@ function redirectTo(request: NextRequest, path: string) {
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
+  // 只允許站內固定路徑（重設密碼流程），其他 next 一律忽略，防 open redirect。
+  const next = request.nextUrl.searchParams.get("next");
+  const destination = next === "/reset-password" ? "/reset-password" : "/";
 
   if (code) {
     try {
       const supabase = await createClient();
       const { error } = await supabase.auth.exchangeCodeForSession(code);
-      if (!error) return redirectTo(request, "/");
+      if (!error) return redirectTo(request, destination);
     } catch {
       // Fall through to the login page with a generic error flag.
     }

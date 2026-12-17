@@ -85,13 +85,16 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
 10. `202612170004_trip_icon_cover.sql`：旅行標誌 emoji（icon）與封面背景（cover_style）欄位
 11. `202612170005_chat_features.sql`：聊天相片／語音／位置／反應／回覆／編輯（messages 新欄位、message_reactions 表、trip-chat 私有 bucket）
 12. `202612170006_avatar_trip_cover.sql`：頭像上傳（avatars bucket）＋旅行背景圖上傳（trip-covers bucket、cover_style 允許 custom:upload）
+13. `202612170007_trip_settings_delete.sql`：旅行設置與刪除旅行（管理者 update/delete 政策重申、相簿／聊天檔案管理者清理權限）
+14. `202612170008_essentials.sql`：必備五項權限（改暱稱、退出旅行／移除成員、記帳編輯刪除、刪自己社群貼文）
+15. `202612170009_chat_multi_images.sql`：聊天室多圖傳送（messages.attachment_paths 整組路徑，最多 6 張）
 
-> 省事做法：`202612170002_run_this_once.sql` 已把第 7、8、9、10、11、12 份合併成一份，在 Supabase SQL Editor 整份貼上 Run 一次即可，可重複執行。
+> 省事做法：`202612170002_run_this_once.sql` 已把第 7、8、9、10、11、12、13、14、15 份合併成一份，在 Supabase SQL Editor 整份貼上 Run 一次即可，可重複執行。
 
 ## 頁面
 
 - `/` 首頁 Dashboard（含旅行邀請）
-- `/login` 登入、`/register` 註冊
+- `/login` 登入、`/register` 註冊、`/forgot-password` 忘記密碼、`/reset-password` 設定新密碼
 - `/trips` 我的旅行、`/trip/<id>` 旅行空間（成員與邀請）
 - `/itinerary` 行程管理（登入＋雲端旅行＝雲端；否則 Demo）
 - `/expenses` 共同記帳（登入＋雲端旅行＝雲端；否則 Demo）
