@@ -1,0 +1,664 @@
+-- ============================================================
+-- 好碰遊 HOPE TRIP：雲端功能開通 SQL（一次貼上執行就好）
+-- ============================================================
+-- 做法：Supabase 左邊選 SQL Editor → New query → 把這整份貼上 → 按 Run。
+-- 內容依序包含：階段0安全強化 → 階段2聊天/相簿/社群 → 邀請朋友/婉拒 → 旅行標誌與背景 → 聊天室進階功能。
+-- 可重複執行：重跑不會弄壞資料（各段都有 if exists / on conflict 保護）。
+-- 前置：專案已執行過最初的建表 migration（20261203 開頭與 20261207 開頭），
+--       也就是登入、建立旅行本來就能用的狀態。
+-- ============================================================
+
+
+-- ------------------------------------------------------------
+-- 第一段：階段0 安全強化（給雲端行程/記帳/日記/相簿/聊天讀寫權限）
+-- （原檔 202612160001_stage0_security_hardening.sql）
+-- ------------------------------------------------------------
+
+-- 好碰遊 階段0 資安補強
+-- 在 Supabase SQL Editor 執行（或 supabase db push）。
+-- 只新增權限與收緊政策，不修改既有資料表結構與舊 migration。
+
+begin;
+
+-- ============================================================
+-- 1. 最小權限 table grants
+--    RLS 決定「能碰哪些列」，grant 決定「能不能碰這張表」，
+--    兩者都要有。先前只有 trips／trip_members／profiles 等
+--    少數表有 grant，階段1 前端接雲端時會直接被擋。
+--    anon 只保留公開貼文的欄位讀取（既有設定），其餘一律登入者。
+-- ============================================================
+
+revoke all on table
+  public.profiles,
+  public.trips,
+  public.trip_members,
+  public.itinerary_items,
+  public.expenses,
+  public.expense_shares,
+  public.photos,
+  public.diary_entries,
+  public.messages,
+  public.post_favorites
+from public, anon;
+
+grant select (id, display_name, avatar_url), update (display_name, avatar_url)
+  on table public.profiles to authenticated;
+
+grant select, insert, update, delete
+  on table public.trips to authenticated;
+
+grant select, insert, update, delete
+  on table public.trip_members to authenticated;
+
+grant select, insert, update, delete
+  on table public.itinerary_items to authenticated;
+
+grant select, insert, update, delete
+  on table public.expenses to authenticated;
+
+grant select, insert, update, delete
+  on table public.expense_shares to authenticated;
+
+-- 照片只能新增與刪除自己的，不開放 update（RLS 也沒有 update 政策）。
+grant select, insert, delete
+  on table public.photos to authenticated;
+
+grant select, insert, update, delete
+  on table public.diary_entries to authenticated;
+
+-- 訊息只能新增與刪除自己的，不開放 update（RLS 也沒有 update 政策）。
+grant select, insert, delete
+  on table public.messages to authenticated;
+
+-- 公開貼文：讀取維持既有欄位限制，寫入只給登入者（RLS 限制作者本人）。
+revoke insert, update, delete on table public.public_posts from public, anon;
+grant insert, update, delete on table public.public_posts to authenticated;
+
+grant select, insert, delete
+  on table public.post_favorites to authenticated;
+
+-- ============================================================
+-- 2. 防 created_by 偽造
+--    原政策只檢查「是旅行成員」，成員可以把行程／支出／日記的
+--    created_by 填成別人的 UUID。改為：新增時 created_by 必須是
+--    自己；之後用 trigger 鎖住 created_by 不可更改。
+--    成員共同編輯（例如日記）的行為維持不變。
+--    （messages.sender_id 與 photos.uploaded_by 原本就有此檢查。）
+-- ============================================================
+
+create or replace function public.prevent_created_by_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.created_by is distinct from old.created_by then
+    raise exception 'created_by 不可更改';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.prevent_created_by_change() from public, anon, authenticated;
+
+drop trigger if exists prevent_created_by_change on public.itinerary_items;
+create trigger prevent_created_by_change
+  before update on public.itinerary_items
+  for each row execute procedure public.prevent_created_by_change();
+
+drop trigger if exists prevent_created_by_change on public.expenses;
+create trigger prevent_created_by_change
+  before update on public.expenses
+  for each row execute procedure public.prevent_created_by_change();
+
+drop trigger if exists prevent_created_by_change on public.diary_entries;
+create trigger prevent_created_by_change
+  before update on public.diary_entries
+  for each row execute procedure public.prevent_created_by_change();
+
+drop policy if exists "itinerary_members_all" on public.itinerary_items;
+drop policy if exists "itinerary_members_select" on public.itinerary_items;
+create policy "itinerary_members_select" on public.itinerary_items for select to authenticated
+  using (public.is_trip_member(trip_id));
+drop policy if exists "itinerary_members_insert" on public.itinerary_items;
+create policy "itinerary_members_insert" on public.itinerary_items for insert to authenticated
+  with check (public.is_trip_member(trip_id) and created_by = (select auth.uid()));
+drop policy if exists "itinerary_members_update" on public.itinerary_items;
+create policy "itinerary_members_update" on public.itinerary_items for update to authenticated
+  using (public.is_trip_member(trip_id))
+  with check (public.is_trip_member(trip_id));
+drop policy if exists "itinerary_members_delete" on public.itinerary_items;
+create policy "itinerary_members_delete" on public.itinerary_items for delete to authenticated
+  using (public.is_trip_member(trip_id));
+
+drop policy if exists "expenses_members_all" on public.expenses;
+drop policy if exists "expenses_members_select" on public.expenses;
+create policy "expenses_members_select" on public.expenses for select to authenticated
+  using (public.is_trip_member(trip_id));
+drop policy if exists "expenses_members_insert" on public.expenses;
+create policy "expenses_members_insert" on public.expenses for insert to authenticated
+  with check (
+    public.is_trip_member(trip_id)
+    and public.is_trip_member_user(trip_id, payer_id)
+    and created_by = (select auth.uid())
+  );
+drop policy if exists "expenses_members_update" on public.expenses;
+create policy "expenses_members_update" on public.expenses for update to authenticated
+  using (public.is_trip_member(trip_id))
+  with check (
+    public.is_trip_member(trip_id)
+    and public.is_trip_member_user(trip_id, payer_id)
+  );
+drop policy if exists "expenses_members_delete" on public.expenses;
+create policy "expenses_members_delete" on public.expenses for delete to authenticated
+  using (public.is_trip_member(trip_id));
+
+drop policy if exists "diary_members_all" on public.diary_entries;
+drop policy if exists "diary_members_select" on public.diary_entries;
+create policy "diary_members_select" on public.diary_entries for select to authenticated
+  using (public.is_trip_member(trip_id));
+drop policy if exists "diary_members_insert" on public.diary_entries;
+create policy "diary_members_insert" on public.diary_entries for insert to authenticated
+  with check (public.is_trip_member(trip_id) and created_by = (select auth.uid()));
+drop policy if exists "diary_members_update" on public.diary_entries;
+create policy "diary_members_update" on public.diary_entries for update to authenticated
+  using (public.is_trip_member(trip_id))
+  with check (public.is_trip_member(trip_id));
+drop policy if exists "diary_members_delete" on public.diary_entries;
+create policy "diary_members_delete" on public.diary_entries for delete to authenticated
+  using (public.is_trip_member(trip_id));
+
+-- ============================================================
+-- 3. Storage 路徑安全檢查
+--    原政策直接把路徑第一段 cast 成 uuid，格式不對時會丟例外
+--    而不是單純拒絕。先用 regex 確認格式再 cast。
+-- ============================================================
+
+drop policy if exists "trip_photo_objects_member_read" on storage.objects;
+create policy "trip_photo_objects_member_read" on storage.objects for select to authenticated
+  using (
+    bucket_id = 'trip-photos'
+    and (storage.foldername(name))[1] ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+    and public.is_trip_member((storage.foldername(name))[1]::uuid)
+  );
+
+drop policy if exists "trip_photo_objects_member_upload" on storage.objects;
+create policy "trip_photo_objects_member_upload" on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'trip-photos'
+    and (storage.foldername(name))[1] ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+    and (storage.foldername(name))[2] = (select auth.uid())::text
+    and public.is_trip_member((storage.foldername(name))[1]::uuid)
+  );
+
+drop policy if exists "trip_photo_objects_owner_delete" on storage.objects;
+create policy "trip_photo_objects_owner_delete" on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'trip-photos'
+    and (storage.foldername(name))[1] ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+    and (storage.foldername(name))[2] = (select auth.uid())::text
+    and public.is_trip_member((storage.foldername(name))[1]::uuid)
+  );
+
+-- ============================================================
+-- 4. 金額上限（避免異常大額資料污染分帳）
+-- ============================================================
+
+alter table public.expenses
+  drop constraint if exists expenses_amount_sane;
+alter table public.expenses
+  add constraint expenses_amount_sane
+  check (amount_twd between 1 and 10000000);
+
+alter table public.expense_shares
+  drop constraint if exists expense_shares_amount_sane;
+alter table public.expense_shares
+  add constraint expense_shares_amount_sane
+  check (share_amount_twd between 0 and 10000000);
+
+commit;
+
+
+-- ------------------------------------------------------------
+-- 第二段：階段2 聊天/相簿/社群補強
+-- （原檔 202612170001_stage2_chat_album_community.sql）
+-- ------------------------------------------------------------
+
+-- 好碰遊 階段2：聊天／相簿／社群雲端化補強
+-- 在 Supabase SQL Editor 執行（或 supabase db push）。可重複執行。
+-- 前置：已執行先前全部 migration，特別是 202612160001_stage0_security_hardening.sql。
+--
+-- 背景：
+-- - messages / photos 已在初始 migration 加入 supabase_realtime publication，
+--   trip-photos 私有 bucket 與 storage policies 也已建立，本檔只做補強確認。
+-- - bucket 原本不允許 GIF，前端相簿支援 JPG/PNG/WebP/GIF，這裡補上。
+-- - public_posts 的 author_id 原本不在 select grant 內，登入者看不到作者是誰，
+--   這裡只開放給 authenticated（anon 仍看不到 author_id）。
+
+begin;
+
+-- 1. 相簿 bucket：補 GIF、確認私有與大小上限（前端另限每張 2MB）
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('trip-photos', 'trip-photos', false, 2097152,
+        array['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic'])
+on conflict (id) do update
+  set public = false,
+      file_size_limit = 2097152,
+      allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic'];
+
+-- 2. 社群貼文作者：只給登入者讀 author_id（用來顯示作者暱稱）
+grant select (author_id) on table public.public_posts to authenticated;
+
+-- 3. Realtime：確認聊天、相簿、社群貼文都在 publication 內（即時更新）
+do $$
+declare table_name text;
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    foreach table_name in array array['messages', 'photos', 'public_posts'] loop
+      if not exists (
+        select 1 from pg_publication_tables
+        where pubname = 'supabase_realtime'
+          and schemaname = 'public'
+          and tablename = table_name
+      ) then
+        execute format('alter publication supabase_realtime add table public.%I', table_name);
+      end if;
+    end loop;
+  end if;
+end;
+$$;
+
+commit;
+
+
+-- ------------------------------------------------------------
+-- 第三段：邀請尚未註冊的朋友＋小鈴鐺接受/婉拒
+-- （原檔 202612170003_invite_unregistered_and_decline.sql）
+-- ------------------------------------------------------------
+
+-- 好碰遊：邀請尚未註冊的朋友（以 Email 待領）＋婉拒邀請
+-- 請在 Supabase SQL Editor 執行（需先執行 202612070001 與階段0/階段2 migration）。
+-- 權限模型不變：只有旅行管理者可建立邀請；受邀者只能處理寄給自己帳號/Email 的邀請。
+
+begin;
+
+alter table public.trip_invitations
+  drop constraint if exists trip_invitations_status_check;
+alter table public.trip_invitations
+  add constraint trip_invitations_status_check
+  check (status in ('pending', 'accepted', 'declined', 'revoked', 'expired'));
+
+create unique index if not exists trip_invitations_one_pending_per_trip_email_idx
+  on public.trip_invitations (trip_id, lower(invitee_email))
+  where status = 'pending' and invitee_email is not null;
+
+-- 管理者依 email 建立邀請；對方尚未註冊也可以先建立，註冊登入後在通知中領取。
+create or replace function public.create_trip_invitation(p_trip_id uuid, p_invitee_email text)
+returns table (invitation_id uuid, invitee_email text, invitee_name text, invitation_status text, expires_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  normalized_email text;
+  target_user_id uuid;
+  target_name text;
+  existing_invitation public.trip_invitations%rowtype;
+  new_invitation_id uuid;
+  new_invitation_expires_at timestamptz;
+begin
+  if (select auth.uid()) is null then
+    raise exception '請先登入再邀請旅伴';
+  end if;
+  if not public.is_trip_owner(p_trip_id) then
+    raise exception '只有旅行管理者可以邀請旅伴';
+  end if;
+
+  perform 1 from public.trips t where t.id = p_trip_id for update;
+
+  normalized_email := lower(btrim(coalesce(p_invitee_email, '')));
+  if normalized_email = '' or length(normalized_email) > 320
+     or normalized_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then
+    raise exception '請輸入正確的電子郵件格式';
+  end if;
+
+  select u.id into target_user_id
+  from auth.users u
+  where lower(u.email) = normalized_email
+  limit 1;
+
+  if target_user_id is not null and target_user_id = (select auth.uid()) then
+    raise exception '這是你自己的帳號，不需要邀請自己';
+  end if;
+  if target_user_id is not null and exists (
+    select 1 from public.trip_members tm
+    where tm.trip_id = p_trip_id and tm.user_id = target_user_id
+  ) then
+    raise exception '這位旅伴已經加入這趟旅行';
+  end if;
+
+  update public.trip_invitations ti
+  set status = 'expired'
+  where ti.trip_id = p_trip_id
+    and lower(ti.invitee_email) = normalized_email
+    and ti.status = 'pending'
+    and ti.expires_at is not null
+    and ti.expires_at <= now();
+
+  select ti.* into existing_invitation
+  from public.trip_invitations ti
+  where ti.trip_id = p_trip_id
+    and lower(ti.invitee_email) = normalized_email
+    and ti.status = 'pending'
+    and (ti.expires_at is null or ti.expires_at > now())
+  order by ti.created_at desc
+  limit 1
+  for update;
+
+  if target_user_id is not null then
+    select coalesce(nullif(btrim(p.display_name), ''), '旅伴') into target_name
+    from public.profiles p where p.id = target_user_id;
+  end if;
+  target_name := coalesce(target_name, '尚未註冊的朋友');
+
+  if existing_invitation.id is not null then
+    if existing_invitation.invitee_user_id is null and target_user_id is not null then
+      update public.trip_invitations set invitee_user_id = target_user_id where id = existing_invitation.id;
+    end if;
+    return query select existing_invitation.id, normalized_email, target_name,
+      existing_invitation.status, existing_invitation.expires_at;
+    return;
+  end if;
+
+  insert into public.trip_invitations as created_invitation
+    (trip_id, invitee_email, invitee_user_id, created_by, status, expires_at)
+  values
+    (p_trip_id, normalized_email, target_user_id, (select auth.uid()), 'pending', now() + interval '14 days')
+  returning created_invitation.id, created_invitation.expires_at into new_invitation_id, new_invitation_expires_at;
+
+  return query select new_invitation_id, normalized_email, target_name, 'pending'::text, new_invitation_expires_at;
+end;
+$$;
+
+-- 管理者待接受名單：包含尚未註冊（invitee_user_id 為 null）的邀請。
+create or replace function public.list_trip_invitations_for_owner(p_trip_id uuid)
+returns table (invitation_id uuid, invitee_email text, invitee_name text, created_at timestamptz, expires_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if (select auth.uid()) is null then
+    raise exception '請先登入';
+  end if;
+  if not public.is_trip_owner(p_trip_id) then
+    raise exception '只有旅行管理者可以查看邀請名單';
+  end if;
+
+  return query
+  select ti.id, ti.invitee_email,
+    coalesce(nullif(btrim(p.display_name), ''), '尚未註冊的朋友'), ti.created_at, ti.expires_at
+  from public.trip_invitations ti
+  left join public.profiles p on p.id = ti.invitee_user_id
+  where ti.trip_id = p_trip_id
+    and ti.status = 'pending'
+    and ti.invitee_email is not null
+    and (ti.expires_at is null or ti.expires_at > now())
+  order by ti.created_at desc;
+end;
+$$;
+
+-- 登入者收到寄給自己帳號或自己 Email 的邀請（註冊前建立的也算）。
+create or replace function public.list_my_trip_invitations()
+returns table (
+  invitation_id uuid,
+  trip_id uuid,
+  trip_name text,
+  destination text,
+  owner_name text,
+  created_at timestamptz,
+  expires_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  my_email text;
+begin
+  if (select auth.uid()) is null then
+    raise exception '請先登入查看旅行邀請';
+  end if;
+  select lower(u.email) into my_email from auth.users u where u.id = (select auth.uid());
+
+  return query
+  select ti.id, ti.trip_id, t.name, t.destination,
+    coalesce(nullif(btrim(owner_profile.display_name), ''), '旅行管理者'),
+    ti.created_at, ti.expires_at
+  from public.trip_invitations ti
+  join public.trips t on t.id = ti.trip_id
+  left join public.profiles owner_profile on owner_profile.id = ti.created_by
+  where (ti.invitee_user_id = (select auth.uid())
+      or (my_email is not null and lower(ti.invitee_email) = my_email))
+    and ti.status = 'pending'
+    and (ti.expires_at is null or ti.expires_at > now())
+  order by ti.created_at desc;
+end;
+$$;
+
+-- 接受：帳號或 Email 符合即可；接受時把 invitee_user_id 補上。
+create or replace function public.accept_trip_invitation_by_id(p_invitation_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  invitation public.trip_invitations%rowtype;
+  my_email text;
+begin
+  if (select auth.uid()) is null then
+    raise exception '請先登入再接受旅行邀請';
+  end if;
+  select lower(u.email) into my_email from auth.users u where u.id = (select auth.uid());
+
+  select ti.* into invitation
+  from public.trip_invitations ti
+  where ti.id = p_invitation_id
+    and (ti.invitee_user_id = (select auth.uid())
+      or (my_email is not null and lower(ti.invitee_email) = my_email))
+    and ti.status = 'pending'
+  for update;
+
+  if not found then
+    raise exception '找不到寄給目前帳號的有效邀請，或邀請已經處理';
+  end if;
+  if invitation.expires_at is not null and invitation.expires_at <= now() then
+    raise exception '這份旅行邀請已過期，請聯絡管理者重新邀請';
+  end if;
+
+  insert into public.trip_members (trip_id, user_id, role)
+  values (invitation.trip_id, (select auth.uid()), 'member')
+  on conflict (trip_id, user_id) do nothing;
+
+  update public.trip_invitations
+  set status = 'accepted', invitee_user_id = (select auth.uid())
+  where id = invitation.id;
+
+  return invitation.trip_id;
+end;
+$$;
+
+-- 婉拒：只有受邀者本人可以婉拒寄給自己的邀請。
+create or replace function public.decline_trip_invitation_by_id(p_invitation_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  invitation public.trip_invitations%rowtype;
+  my_email text;
+begin
+  if (select auth.uid()) is null then
+    raise exception '請先登入再處理旅行邀請';
+  end if;
+  select lower(u.email) into my_email from auth.users u where u.id = (select auth.uid());
+
+  select ti.* into invitation
+  from public.trip_invitations ti
+  where ti.id = p_invitation_id
+    and (ti.invitee_user_id = (select auth.uid())
+      or (my_email is not null and lower(ti.invitee_email) = my_email))
+    and ti.status = 'pending'
+  for update;
+
+  if not found then
+    raise exception '找不到寄給目前帳號的有效邀請，或邀請已經處理';
+  end if;
+
+  update public.trip_invitations
+  set status = 'declined', invitee_user_id = coalesce(invitee_user_id, (select auth.uid()))
+  where id = invitation.id;
+
+  return invitation.trip_id;
+end;
+$$;
+
+revoke execute on function public.create_trip_invitation(uuid, text) from public, anon;
+revoke execute on function public.list_trip_invitations_for_owner(uuid) from public, anon;
+revoke execute on function public.list_my_trip_invitations() from public, anon;
+revoke execute on function public.accept_trip_invitation_by_id(uuid) from public, anon;
+revoke execute on function public.decline_trip_invitation_by_id(uuid) from public, anon;
+grant execute on function public.create_trip_invitation(uuid, text) to authenticated;
+grant execute on function public.list_trip_invitations_for_owner(uuid) to authenticated;
+grant execute on function public.list_my_trip_invitations() to authenticated;
+grant execute on function public.accept_trip_invitation_by_id(uuid) to authenticated;
+grant execute on function public.decline_trip_invitation_by_id(uuid) to authenticated;
+
+
+-- ------------------------------------------------------------
+-- 第四段：旅行標誌（emoji）與封面背景
+-- （原檔 202612170004_trip_icon_cover.sql）
+-- ------------------------------------------------------------
+
+alter table public.trips
+  add column if not exists icon text not null default '🧳'
+    check (char_length(icon) between 1 and 16),
+  add column if not exists cover_style text not null default 'gradient:mint'
+    check (cover_style ~ '^(gradient|photo):[a-z-]+$');
+
+comment on column public.trips.icon is '旅行標誌 emoji（建立旅行時選）';
+comment on column public.trips.cover_style is '封面背景代碼：gradient:* 漸層或 photo:* 範例圖';
+
+
+-- ------------------------------------------------------------
+-- 第五段：聊天室進階功能（相片／語音／位置／反應／回覆／編輯）
+-- （原檔 202612170005_chat_features.sql）
+-- ------------------------------------------------------------
+
+alter table public.messages
+  add column if not exists type text not null default 'text'
+    check (type in ('text', 'image', 'audio', 'location')),
+  add column if not exists attachment_path text,
+  add column if not exists latitude double precision
+    check (latitude is null or latitude between -90 and 90),
+  add column if not exists longitude double precision
+    check (longitude is null or longitude between -180 and 180),
+  add column if not exists audio_seconds integer
+    check (audio_seconds is null or audio_seconds between 1 and 600),
+  add column if not exists reply_to uuid references public.messages(id) on delete set null,
+  add column if not exists edited_at timestamptz;
+
+-- 相片／語音／位置訊息可以沒有文字內容
+alter table public.messages alter column content set default '';
+alter table public.messages drop constraint if exists messages_content_check;
+alter table public.messages add constraint messages_content_check
+  check (char_length(content) <= 4000);
+
+-- 編輯自己的訊息（刪除政策初始 migration 已有）
+drop policy if exists "messages_sender_update" on public.messages;
+create policy "messages_sender_update" on public.messages for update to authenticated
+  using (sender_id = (select auth.uid()) and public.is_trip_member(trip_id))
+  with check (sender_id = (select auth.uid()) and public.is_trip_member(trip_id));
+
+-- 訊息反應
+create table if not exists public.message_reactions (
+  message_id uuid not null references public.messages(id) on delete cascade,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  emoji text not null check (char_length(emoji) between 1 and 16),
+  created_at timestamptz not null default now(),
+  primary key (message_id, user_id, emoji)
+);
+alter table public.message_reactions enable row level security;
+revoke all on table public.message_reactions from public, anon;
+grant select, insert, delete on table public.message_reactions to authenticated;
+
+drop policy if exists "message_reactions_member_select" on public.message_reactions;
+create policy "message_reactions_member_select" on public.message_reactions for select to authenticated
+  using (exists (
+    select 1 from public.messages m
+    where m.id = message_id and public.is_trip_member(m.trip_id)
+  ));
+drop policy if exists "message_reactions_insert_self" on public.message_reactions;
+create policy "message_reactions_insert_self" on public.message_reactions for insert to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and exists (
+      select 1 from public.messages m
+      where m.id = message_id and public.is_trip_member(m.trip_id)
+    )
+  );
+drop policy if exists "message_reactions_delete_self" on public.message_reactions;
+create policy "message_reactions_delete_self" on public.message_reactions for delete to authenticated
+  using (user_id = (select auth.uid()));
+
+-- 聊天附件私有 bucket（相片 2MB 由前端限制；bucket 上限 5MB 容納語音）
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('trip-chat', 'trip-chat', false, 5242880, array[
+  'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+  'audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/x-m4a'
+])
+on conflict (id) do update
+  set public = false,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "trip_chat_objects_member_read" on storage.objects;
+create policy "trip_chat_objects_member_read" on storage.objects for select to authenticated
+  using (
+    bucket_id = 'trip-chat'
+    and name ~ '^[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}/[^/]+$'
+    and public.is_trip_member((storage.foldername(name))[1]::uuid)
+  );
+drop policy if exists "trip_chat_objects_member_upload" on storage.objects;
+create policy "trip_chat_objects_member_upload" on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'trip-chat'
+    and name ~ '^[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}/[^/]+$'
+    and (storage.foldername(name))[2] = (select auth.uid())::text
+    and public.is_trip_member((storage.foldername(name))[1]::uuid)
+  );
+drop policy if exists "trip_chat_objects_owner_delete" on storage.objects;
+create policy "trip_chat_objects_owner_delete" on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'trip-chat'
+    and name ~ '^[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}/[^/]+$'
+    and (storage.foldername(name))[2] = (select auth.uid())::text
+    and public.is_trip_member((storage.foldername(name))[1]::uuid)
+  );
+
+-- 反應即時更新
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (
+       select 1 from pg_publication_tables
+       where pubname = 'supabase_realtime' and schemaname = 'public'
+         and tablename = 'message_reactions'
+     ) then
+    alter publication supabase_realtime add table public.message_reactions;
+  end if;
+end $$;
+
+commit;

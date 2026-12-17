@@ -47,6 +47,10 @@ export async function POST(request: Request) {
     const name = typeof values.name === "string" ? values.name.trim() : "";
     const destination = typeof values.destination === "string" ? values.destination.trim() : "";
     const description = typeof values.description === "string" ? values.description.trim() : "";
+    const iconRaw = typeof values.icon === "string" ? values.icon.trim() : "";
+    const icon = iconRaw && iconRaw.length <= 16 && !/[<>]/.test(iconRaw) ? iconRaw : "🧳";
+    const coverStyleRaw = typeof values.cover_style === "string" ? values.cover_style.trim() : "";
+    const coverStyle = /^(gradient|photo):[a-z-]+$/.test(coverStyleRaw) ? coverStyleRaw : "gradient:mint";
     const startDate = typeof values.start_date === "string" && values.start_date ? values.start_date : null;
     const endDate = typeof values.end_date === "string" && values.end_date ? values.end_date : null;
 
@@ -64,7 +68,7 @@ export async function POST(request: Request) {
     }
 
     const tripId = crypto.randomUUID();
-    const { error } = await supabase.from("trips").insert({
+    const baseRow = {
       id: tripId,
       name,
       destination,
@@ -75,7 +79,12 @@ export async function POST(request: Request) {
       // authenticated user returned by auth.getUser(), without relying on
       // a database default that may differ between environments.
       created_by: user.id,
-    });
+    };
+    let { error } = await supabase.from("trips").insert({ ...baseRow, icon, cover_style: coverStyle });
+    // 還沒執行最新 migration 時 icon/cover_style 欄位不存在，退回不帶樣式建立，不擋建立旅行。
+    if (error && (error.code === "42703" || error.code === "PGRST204" || /icon|cover_style/.test(error.message))) {
+      ({ error } = await supabase.from("trips").insert(baseRow));
+    }
 
     if (error) {
       if (error.code === "42501") {
@@ -122,6 +131,8 @@ export async function POST(request: Request) {
         description,
         start_date: startDate,
         end_date: endDate,
+        icon,
+        cover_style: coverStyle,
         trip_members: [{ count: 1 }],
       },
     }, { status: 201 });

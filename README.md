@@ -19,7 +19,7 @@
 - 碰碰小社群（階段2）：公開貼文未登入可瀏覽，登入可發文、收藏／取消收藏；附近景點定位保留
 - 範例旅行模板：京都／台南／花東三趟內建範例與「我的旅行」區隔，可瀏覽行程並一鍵複製（登入建雲端旅行＋複製景點座標；未登入建本機副本）
 - 旅行回顧：走了多遠（景點座標直線估算）、景點數、天數、總花費、共有相簿照片時間軸，可分享／複製摘要
-- 上述雲端功能需先在 Supabase 執行 `202612160001_stage0_security_hardening.sql` 與 `202612170001_stage2_chat_album_community.sql`，否則讀寫會被權限擋下並顯示中文提示
+- 上述雲端功能需先在 Supabase 執行 `202612160001_stage0_security_hardening.sql`、`202612170001_stage2_chat_album_community.sql` 、`202612170003_invite_unregistered_and_decline.sql` 、`202612170004_trip_icon_cover.sql` 與 `202612170005_chat_features.sql`，否則讀寫會被權限擋下並顯示中文提示
 
 ### Demo 階段（存在瀏覽器 localStorage）
 
@@ -81,6 +81,11 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
 6. `202612070002_profiles_select_grant.sql`：成員名單讀取權限
 7. `202612160001_stage0_security_hardening.sql`：最小權限 grants、防 created_by 偽造、Storage 路徑檢查、金額上限
 8. `202612170001_stage2_chat_album_community.sql`：相簿 bucket 補 GIF 與 2MB 上限、社群作者欄位權限、Realtime 確認（聊天／相簿／社群）
+9. `202612170003_invite_unregistered_and_decline.sql`：可先邀請尚未註冊的朋友（以 Email 待領）、小鈴鐺通知接受／婉拒邀請
+10. `202612170004_trip_icon_cover.sql`：旅行標誌 emoji（icon）與封面背景（cover_style）欄位
+11. `202612170005_chat_features.sql`：聊天相片／語音／位置／反應／回覆／編輯（messages 新欄位、message_reactions 表、trip-chat 私有 bucket）
+
+> 省事做法：`202612170002_run_this_once.sql` 已把第 7、8、9、10、11 份合併成一份，在 Supabase SQL Editor 整份貼上 Run 一次即可，可重複執行。
 
 ## 頁面
 
