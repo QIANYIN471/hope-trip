@@ -94,8 +94,9 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
 17. `202612180002_community_status.sql`：社群多圖／地點／反應／留言、旅行狀態（未開始／進行中／已結束）、自我介紹
 18. `202612180003_chat_read_receipts.sql`：聊天已讀狀態（trip_members.last_read_at＋mark_trip_chat_read RPC）、未讀紅點、Realtime
 19. `202612190001_big_update.sql`：社群編輯／屏蔽／檢舉／追蹤／地區、共享旅行模板、打包清單、旅行預算、日記照片、相簿說明編輯、取消邀請
+20. `202612190002_favorite_spots.sql`：收藏景點庫（post_favorites 重申建表／權限／RLS，社群星星收藏、我的收藏、從收藏加入行程）
 
-> 省事做法：`202612170002_run_this_once.sql` 已把第 7、8、9、10、11、12、13、14、15、16、17、18、19 份合併成一份，在 Supabase SQL Editor 整份貼上 Run 一次即可，可重複執行。
+> 省事做法：`202612170002_run_this_once.sql` 已把第 7、8、9、10、11、12、13、14、15、16、17、18、19、20 份合併成一份，在 Supabase SQL Editor 整份貼上 Run 一次即可，可重複執行。
 
 ## 頁面
 

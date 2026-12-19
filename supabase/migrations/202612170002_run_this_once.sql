@@ -1243,3 +1243,33 @@ revoke execute on function public.cancel_trip_invitation(uuid) from public, anon
 grant execute on function public.cancel_trip_invitation(uuid) to authenticated;
 
 commit;
+
+-- ============================================================
+-- 第十四段：收藏景點庫（202612190002_favorite_spots）
+-- 社群星星收藏 post_favorites 重申建表/權限/RLS，可重複執行。
+-- ============================================================
+begin;
+create table if not exists public.post_favorites (
+  post_id uuid not null references public.public_posts(id) on delete cascade,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (post_id, user_id)
+);
+create index if not exists post_favorites_user_idx on public.post_favorites(user_id);
+create index if not exists post_favorites_user_created_idx
+  on public.post_favorites(user_id, created_at desc);
+
+alter table public.post_favorites enable row level security;
+grant select, insert, delete on table public.post_favorites to authenticated;
+
+drop policy if exists "post_favorites_select_self" on public.post_favorites;
+create policy "post_favorites_select_self" on public.post_favorites for select to authenticated
+  using (user_id = (select auth.uid()));
+drop policy if exists "post_favorites_insert_self" on public.post_favorites;
+create policy "post_favorites_insert_self" on public.post_favorites for insert to authenticated
+  with check (user_id = (select auth.uid()));
+drop policy if exists "post_favorites_delete_self" on public.post_favorites;
+create policy "post_favorites_delete_self" on public.post_favorites for delete to authenticated
+  using (user_id = (select auth.uid()));
+
+commit;
