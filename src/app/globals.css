@@ -543,3 +543,84 @@ input:focus,textarea:focus,select:focus{box-shadow:var(--ring)}
 .chat-read-avatars{display:inline-flex;align-items:center}
 .chat-read-avatar{width:16px;height:16px;border-radius:50%;display:inline-grid;place-items:center;background:#eef4e6;border:1.5px solid #fff;font-size:9px;margin-left:-4px;box-shadow:0 1px 3px rgba(65,82,70,.18)}
 .chat-read-avatar:first-child{margin-left:0}
+
+/* ===== 2026-12-19 大更新：插圖修正／手機快捷列／深色／骨架屏／新功能 ===== */
+/* 登入插圖：容器高度跟著圖走，不再蓋住標題 */
+.auth-art{height:auto;min-height:0;overflow:visible;margin-bottom:4px}
+.illus-auth{width:min(190px,58vw);height:auto;max-height:190px;object-fit:contain}
+/* 首頁主視覺：文字與插圖分區，手機改上下排，按鈕不壓圖、圖不切底 */
+.welcome-banner{gap:18px}
+.welcome-copy{flex:1 1 auto;min-width:0}
+.welcome-art{position:relative;right:auto;top:auto;bottom:auto;width:min(480px,46%);height:auto;overflow:visible;flex:none;align-self:center}
+.welcome-art .illus-wide{width:100%;height:auto;aspect-ratio:16/9;max-height:250px;object-fit:contain}
+/* 社群頁首：拿掉舊橢圓圓形容器，完整顯示 */
+.community-hero{gap:16px}
+.community-hero-art{width:min(460px,46%);height:auto;border-radius:0;background:transparent;margin-right:0;overflow:visible;flex:none}
+.community-hero-art .illus-wide{width:100%;height:auto;aspect-ratio:16/9;max-height:230px;object-fit:contain}
+.recap-illus{object-fit:contain}
+@media(max-width:760px){
+  .welcome-banner{flex-direction:column;min-height:0;padding-bottom:18px}
+  .welcome-art{width:100%;max-width:420px;margin:2px auto 0}
+  .welcome-art .illus-wide{max-height:200px}
+  .community-hero{flex-direction:column;align-items:flex-start}
+  .community-hero-art{width:100%;max-width:420px;margin:0 auto}
+  .community-hero-art .illus-wide{max-height:190px}
+  .illus-auth{width:min(160px,52vw);max-height:160px}
+}
+/* 手機旅行快捷列：固定在底部導覽上方，不遮內容（內容加 padding） */
+.trip-quickbar{display:none}
+@media(max-width:600px){
+  .trip-quickbar{display:flex;position:fixed;left:10px;right:10px;bottom:calc(70px + env(safe-area-inset-bottom));z-index:21;gap:4px;background:rgba(255,253,248,.97);border:1px solid #e7e3d5;border-radius:16px;padding:6px;box-shadow:0 10px 28px rgba(65,82,70,.16);backdrop-filter:blur(12px)}
+  .trip-quickbar a,.trip-quickbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;border:0;background:transparent;color:#68796d;font-size:10px;padding:6px 2px;border-radius:11px}
+  .trip-quickbar a.active{background:#e8f3e9;color:var(--forest);font-weight:700}
+  .page-content{padding-bottom:170px}
+}
+/* 深色模式 */
+html[data-theme="dark"]{--ink:#e6efe7;--forest:#cfe6d4;--muted:#9db3a4;--paper:#1d2822;--line:#33443a;--shadow:0 10px 30px rgba(0,0,0,.35)}
+html[data-theme="dark"] body{background:#16201a;color:var(--ink)}
+html[data-theme="dark"] .sidebar,html[data-theme="dark"] .topbar,html[data-theme="dark"] .mobile-nav,html[data-theme="dark"] .trip-quickbar{background:rgba(29,40,34,.96);border-color:#33443a}
+html[data-theme="dark"] .detail-panel,html[data-theme="dark"] .trip-card,html[data-theme="dark"] .post-card,html[data-theme="dark"] .auth-card,html[data-theme="dark"] .modal-card,html[data-theme="dark"] .recent-card,html[data-theme="dark"] .invite-card,html[data-theme="dark"] .profile-card,html[data-theme="dark"] .template-card{background:#1d2822;border-color:#33443a;color:var(--ink)}
+html[data-theme="dark"] input,html[data-theme="dark"] textarea,html[data-theme="dark"] select{background:#24332a;color:var(--ink);border-color:#3a4d40}
+html[data-theme="dark"] .welcome-banner,html[data-theme="dark"] .community-hero{background:#223128}
+html[data-theme="dark"] .muted,html[data-theme="dark"] .nav-link{color:#a9bcae}
+html[data-theme="dark"] .btn.secondary{background:#2a3a30;color:var(--ink);border-color:#3a4d40}
+html[data-theme="dark"] .filter-chip,html[data-theme="dark"] .post-reaction{background:#24332a;color:var(--ink);border-color:#3a4d40}
+html[data-theme="dark"] .filter-chip.active{background:#3d6b4c;color:#fff}
+/* 骨架屏 */
+.skeleton{border-radius:14px;background:linear-gradient(100deg,#eef1e8 40%,#f8faf3 50%,#eef1e8 60%);background-size:200% 100%;animation:skeleton-shine 1.2s infinite;min-height:90px}
+@keyframes skeleton-shine{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.skeleton{animation:none}}
+/* 新功能共用 */
+.extra-panel{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:16px 18px;margin:14px 0}
+.extra-panel h3{margin:2px 0 8px;color:var(--forest)}
+.extra-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.extra-row input,.extra-row select{border:1px solid #e3e0d2;border-radius:10px;padding:8px 10px;background:#fff}
+.packing-item{display:flex;gap:9px;align-items:center;padding:7px 0;border-bottom:1px dashed #eee9da}
+.packing-item.done span{text-decoration:line-through;color:#9aa39a}
+.packing-item button{margin-left:auto}
+.weather-days{display:flex;gap:8px;overflow:auto;padding:6px 0}
+.weather-day{min-width:86px;background:#f3f7ee;border-radius:14px;padding:10px;text-align:center;font-size:12px}
+html[data-theme="dark"] .weather-day{background:#24332a}
+.budget-bar{height:12px;border-radius:99px;background:#edf0e6;overflow:hidden;margin:8px 0}
+.budget-bar i{display:block;height:100%;background:linear-gradient(90deg,#8fc7a4,#5a9170);border-radius:99px}
+.budget-bar.over i{background:linear-gradient(90deg,#e8a184,#d96a4f)}
+.category-bars{display:grid;gap:7px;margin-top:10px}
+.category-bar{display:grid;grid-template-columns:52px 1fr 92px;gap:8px;align-items:center;font-size:12px}
+.category-bar i{display:block;height:9px;border-radius:99px;background:#eef1e8;overflow:hidden}
+.category-bar i b{display:block;height:100%;background:#9cc7ab}
+.photo-viewer img{width:100%;max-height:70vh;object-fit:contain;border-radius:14px;background:#f6f4ec}
+.photo-caption-row{display:flex;gap:8px;margin-top:10px}
+.photo-caption-row input{flex:1;border:1px solid #e3e0d2;border-radius:10px;padding:9px 11px}
+.diary-photo{width:100%;max-height:280px;object-fit:cover;border-radius:14px;margin:8px 0}
+.region-row{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.post-menu-actions{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.shared-template-card{border:1px solid var(--line);border-radius:16px;padding:14px;background:var(--paper)}
+.shared-template-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:12px 0}
+.next-stop-card{background:linear-gradient(135deg,#edf4e8,#fff6e8);border:1px solid #e7ecd9;border-radius:18px;padding:16px 18px;margin:14px 0}
+html[data-theme="dark"] .next-stop-card{background:#223128}
+.drag-handle{cursor:grab;color:#a8b5a9;background:none;border:0;padding:4px}
+.plan-item.drag-over{outline:2px dashed #8fc7a4;outline-offset:2px}
+.place-suggestions button small{display:block;color:#93a198;font-size:11px}
+.google-btn{width:100%;margin-top:10px}
+.trip-load-message{border-radius:14px;background:linear-gradient(100deg,#eef1e8 40%,#f8faf3 50%,#eef1e8 60%);background-size:200% 100%;animation:skeleton-shine 1.2s infinite;padding:22px 18px;color:#77847a}
+@media(prefers-reduced-motion:reduce){.trip-load-message{animation:none}}

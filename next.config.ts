@@ -12,7 +12,7 @@ const contentSecurityPolicy = [
   "font-src 'self' data:",
   // 聊天語音播放：Demo 本機錄音 blob: 與雲端 signed URL
   "media-src 'self' blob: https://*.supabase.co",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://nominatim.openstreetmap.org https://overpass-api.de https://overpass.kumi.systems",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://nominatim.openstreetmap.org https://overpass-api.de https://overpass.kumi.systems https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.exchangerate.host",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

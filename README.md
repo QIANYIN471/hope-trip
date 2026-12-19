@@ -19,6 +19,7 @@
 - 碰碰小社群（階段2）：公開貼文未登入可瀏覽，登入可發文、收藏／取消收藏；附近景點定位保留
 - 範例旅行模板：京都／台南／花東三趟內建範例與「我的旅行」區隔，可瀏覽行程並一鍵複製（登入建雲端旅行＋複製景點座標；未登入建本機副本）
 - 旅行回顧：走了多遠（景點座標直線估算）、景點數、天數、總花費、共有相簿照片時間軸，可分享／複製摘要
+- 2026-12-19 大更新：社群編輯／店名搜尋帶地址／屏蔽／檢舉／追蹤／地區與關鍵字搜尋、共享旅行模板（發布＋套用）、手機快捷列、取消邀請、低頻音效、載入優化（地圖延遲載入、圖片 lazy、社群快取、骨架屏）、相簿說明＋大圖、日記照片、預算＋分類統計＋多幣別約略換算＋自訂分攤、回顧分享圖、下一站卡片、打包清單、天氣（Open-Meteo）、深色模式、行程拖曳排序、PWA 基本離線、Google 登入按鈕（需 Supabase 後台開啟 Google Provider；推播需 VAPID 金鑰與後端排程，尚未開通）
 - 上述雲端功能需先在 Supabase 執行 `202612160001_stage0_security_hardening.sql`、`202612170001_stage2_chat_album_community.sql` 、`202612170003_invite_unregistered_and_decline.sql` 、`202612170004_trip_icon_cover.sql` 與 `202612170005_chat_features.sql`，否則讀寫會被權限擋下並顯示中文提示
 
 ### Demo 階段（存在瀏覽器 localStorage）
@@ -91,8 +92,9 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
 16. `202612180001_upload_size.sql`：上傳圖片原始檔上限放寬到 15MB（前端自動壓縮，各 bucket 上限同步調高）
 17. `202612180002_community_status.sql`：社群多圖／地點／反應／留言、旅行狀態（未開始／進行中／已結束）、自我介紹
 18. `202612180003_chat_read_receipts.sql`：聊天已讀狀態（trip_members.last_read_at＋mark_trip_chat_read RPC）、未讀紅點、Realtime
+19. `202612190001_big_update.sql`：社群編輯／屏蔽／檢舉／追蹤／地區、共享旅行模板、打包清單、旅行預算、日記照片、相簿說明編輯、取消邀請
 
-> 省事做法：`202612170002_run_this_once.sql` 已把第 7、8、9、10、11、12、13、14、15、16、17、18 份合併成一份，在 Supabase SQL Editor 整份貼上 Run 一次即可，可重複執行。
+> 省事做法：`202612170002_run_this_once.sql` 已把第 7、8、9、10、11、12、13、14、15、16、17、18、19 份合併成一份，在 Supabase SQL Editor 整份貼上 Run 一次即可，可重複執行。
 
 ## 頁面
 

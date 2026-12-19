@@ -10,6 +10,7 @@ export const metadata: Metadata = {
   title,
   description,
   applicationName: "好碰遊 HOPE TRIP",
+  manifest: "/manifest.webmanifest",
   keywords: ["旅行協作", "行程規劃", "共同記帳", "旅行日記", "好碰遊"],
   icons: {
     icon: [
