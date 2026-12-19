@@ -1,5 +1,5 @@
 // 好碰遊基本離線：快取 app shell 與靜態資源；雲端資料仍需網路，不快取 API/Auth。
-const CACHE = "hope-trip-v1";
+const CACHE = "hope-trip-v2-20261219";
 const CORE = ["/", "/manifest.webmanifest", "/logo.png", "/icon.png", "/illustrations/home-hero.webp", "/illustrations/auth-welcome.webp", "/illustrations/community-hero.webp"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(CORE)).then(() => self.skipWaiting()));

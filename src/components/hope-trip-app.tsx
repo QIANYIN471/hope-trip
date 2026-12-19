@@ -673,7 +673,7 @@ export default function HopeTripApp() {
     try { localStorage.removeItem("hope-trip-theme"); } catch { /* 忽略 */ }
     delete document.documentElement.dataset.theme;
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
-      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then(reg => reg.update()).catch(() => undefined);
     }
   }, []);
   useEffect(() => {
@@ -3083,7 +3083,7 @@ function Dashboard({ displayName, trips, onCreate, invitations, invitationsLoadi
   const recentTrips = [...ownTrips].sort((a, b) => (b.end || b.start || "").localeCompare(a.end || a.start || "")).slice(0, 2);
   return <>
   <section className="welcome-banner"><div className="welcome-copy"><span className="sun-tag"><Sun size={14}/> 今天也適合出發</span><h1>嗨，{displayName ||"旅伴"} <span className="welcome-hand"><Hand size={30}/></span><br/>準備好下一趟旅行了嗎？</h1><p>把想去的地方、想吃的美食，<br className="desktop-break"/>和喜歡的人一起慢慢收進手帳裡。</p><Button onClick={onCreate}><Plus size={17}/> 建立新旅行</Button></div><div className="welcome-art"><Image className="illus illus-wide" src="/illustrations/home-hero.webp" alt="綠色和橘色圖釘站在地圖上準備旅行" width={1200} height={675} priority sizes="(max-width: 760px) 90vw, 480px"/></div><div className="banner-sparkle sparkle-a"></div><div className="banner-sparkle sparkle-b"></div></section>
-    <section className="section-block"><div className="section-heading"><div><p className="eyebrow">YOUR NEXT ADVENTURE</p><h2>{ownTrips.length ? "即將開始的小旅行" : "範例旅行模板"} <span className="hand-underline"><Sparkles size={16}/></span></h2></div><Link className="text-link" href="/trips">所有旅行 <ArrowRight size={15}/></Link></div><div className="trip-grid">{shownTrips.map((trip, i) => <Link href={`/trip/${trip.id}`} key={trip.id} className={`trip-card ${i === 0 ? "featured" : ""}`}><TripCover trip={trip}/><div className="trip-card-body"><div className="trip-card-title"><h3>{trip.name}</h3><span className={`trip-source ${trip.source === "supabase" ? "cloud" : "demo"}`}>{trip.source === "supabase" ? "雲端" : isTemplateTrip(trip) ? "範例模板" : "本機副本"}</span></div><p className="trip-meta"><CalendarDays size={14}/>{trip.dates}</p><div className="trip-card-foot"><span><Users size={14}/>{trip.people} 位旅伴</span><span className={`status-pill ${tripStatus(trip).cls}`}>{tripStatus(trip).label}</span></div></div></Link>)}{shownTrips.length === 0 && <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-trip.webp" alt="背著背包看地圖的橘色圖釘" width={800} height={800} loading="lazy" sizes="180px"/><b>還沒有旅行</b><span>建立一趟小旅行，開始邀請朋友吧！</span></div>}</div></section>
+    <section className="section-block"><div className="section-heading"><div><p className="eyebrow">YOUR NEXT ADVENTURE</p><h2>{ownTrips.length ? "即將開始的小旅行" : "範例旅行模板"} <span className="hand-underline"><Sparkles size={16}/></span></h2></div><Link className="text-link" href="/trips">所有旅行 <ArrowRight size={15}/></Link></div><div className="trip-grid">{shownTrips.map((trip, i) => <Link href={`/trip/${trip.id}`} key={trip.id} className={`trip-card ${i === 0 ? "featured" : ""}`}><TripCover trip={trip}/><div className="trip-card-body"><div className="trip-card-title"><span className={`trip-source ${trip.source === "supabase" ? "cloud" : "demo"}`}>{trip.source === "supabase" ? "雲端" : isTemplateTrip(trip) ? "範例模板" : "本機副本"}</span><h3>{trip.name}</h3></div><p className="trip-meta"><CalendarDays size={14}/>{trip.dates}</p><div className="trip-card-foot"><span><Users size={14}/>{trip.people} 位旅伴</span><span className={`status-pill ${tripStatus(trip).cls}`}>{tripStatus(trip).label}</span></div></div></Link>)}{shownTrips.length === 0 && <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-trip.webp" alt="背著背包看地圖的橘色圖釘" width={800} height={800} loading="lazy" sizes="180px"/><b>還沒有旅行</b><span>建立一趟小旅行，開始邀請朋友吧！</span></div>}</div></section>
   <div className="dashboard-bottom"><section className="recent-card"><div className="section-heading compact"><div><p className="eyebrow">MEMORIES TOGETHER</p><h2>最近旅行紀錄</h2></div><Link className="text-link" href="/trips">查看全部 <ArrowRight size={15}/></Link></div>{recentTrips.length ? recentTrips.map(trip => <Link className="memory-row" href={`/trip/${trip.id}`} key={trip.id}><div className="memory-photo" style={trip.coverUrl ? { backgroundImage: `url("${trip.coverUrl}")` } : { backgroundImage: `url("${imageFor(trip.place)}")` }}><Leaf size={22}/></div><div className="memory-copy"><span className="memory-date">{trip.dates}</span><b>{trip.name}</b><span>{trip.place} · {tripStatus(trip).label}</span></div><div className="memory-count"><Users size={15}/> {trip.people} 位旅伴</div></Link>) : <p className="muted">還沒有自己的旅行紀錄。建立一趟旅行，或從範例模板複製開始，這裡就會出現你的紀錄。</p>}
 </section><aside className="invite-card"><div className="invite-icon"><Bell size={19}/></div><span className="eyebrow">TRIP INVITATIONS</span><h3>旅行邀請</h3>{invitationsLoading ? <p>正在查看寄給你的邀請…</p> : invitationsError ? <p className="auth-feedback error" role="alert">{invitationsError}</p> : invitations.length ? <div className="dashboard-invitations">{invitations.map(invitation => <div className="dashboard-invitation" key={invitation.invitation_id}><b>{invitation.trip_name}</b><span>{invitation.owner_name} 邀請你一起出發</span><div className="notification-actions"><button className="btn primary" disabled={invitationActionId !== null} onClick={() => onAcceptInvitation(invitation.invitation_id)}>接受邀請</button><button className="btn secondary" disabled={invitationActionId !== null} onClick={() => onDeclineInvitation(invitation.invitation_id)}>婉拒</button></div></div>)}</div> : <p>目前沒有待接受的邀請。朋友邀請你一起出發時，會顯示在這裡。</p>}<div className="invite-doodle"></div></aside></div>
     <div className="demo-disclaimer"><Sparkles size={14}/> 標示「雲端」的是你的旅行；標示「範例模板」的是內建範例，不是你的旅行，可到<Link href="/templates">範例模板</Link>一鍵複製成自己的。</div>
@@ -3107,7 +3107,7 @@ function TripsPage({ trips, onCreate, canCreate, authReady, loading, error, onUs
     {loading && <p className="trip-load-message" role="status">正在讀取你在 Supabase 的旅行…</p>}
     {error && <p className="auth-feedback error trip-load-error" role="alert">{error}</p>}
     <div className="filter-row"><button type="button" className={`filter-chip ${tripFilter === "all" ? "active" : ""}`} onClick={() => setTripFilter("all")}>我的旅行 <span>{ownTrips.length}</span></button><button type="button" className={`filter-chip ${tripFilter === "upcoming" ? "active" : ""}`} onClick={() => setTripFilter("upcoming")}>即將出發</button><button type="button" className={`filter-chip ${tripFilter === "memories" ? "active" : ""}`} onClick={() => setTripFilter("memories")}>旅行回憶</button><div className="search-box"><Search size={16}/><input placeholder="搜尋旅行或目的地" value={query} onChange={e => setQuery(e.target.value)} aria-label="搜尋旅行"/></div></div>
-    <div className="trip-grid all-trips">{filteredTrips.map((trip) => <div key={trip.id} className="trip-card" data-name={trip.name}><Link href={`/trip/${trip.id}`} className="trip-card-link"><TripCover trip={trip}/><div className="trip-card-body"><div className="trip-card-title"><h3>{trip.name}</h3><span className={`trip-source ${trip.source === "supabase" ? "cloud" : "demo"}`}>{trip.source === "supabase" ? "雲端" : "本機副本"}</span></div><p className="trip-meta"><CalendarDays size={14}/>{trip.dates}</p><p className="trip-description">{trip.description}</p><div className="trip-card-foot"><span><Users size={14}/>{trip.people} 位旅伴</span><span className={`status-pill ${tripStatus(trip).cls}`}>{tripStatus(trip).label}</span></div></div></Link>{canManage(trip) && <div className="trip-card-actions"><button type="button" className="trip-card-action" onClick={() => onSettings(trip)}><Settings size={15}/> 旅行設置</button><button type="button" className="trip-card-action danger" onClick={() => onDelete(trip)}><Trash2 size={15}/> 刪除旅行</button></div>}</div>)}{filteredTrips.length === 0 && !loading && <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-trip.webp" alt="背著背包看地圖的橘色圖釘" width={800} height={800} loading="lazy" sizes="180px"/><b>{query || tripFilter !== "all" ? "找不到符合的旅行" : "還沒有自己的旅行"}</b><span>{query ? "換個關鍵字找找看，或建立一趟新的小旅行。" : "建立一趟，或從下方範例模板一鍵複製開始！"}</span></div>}</div>
+    <div className="trip-grid all-trips">{filteredTrips.map((trip) => <div key={trip.id} className="trip-card" data-name={trip.name}><Link href={`/trip/${trip.id}`} className="trip-card-link"><TripCover trip={trip}/><div className="trip-card-body"><div className="trip-card-title"><span className={`trip-source ${trip.source === "supabase" ? "cloud" : "demo"}`}>{trip.source === "supabase" ? "雲端" : "本機副本"}</span><h3>{trip.name}</h3></div><p className="trip-meta"><CalendarDays size={14}/>{trip.dates}</p><p className="trip-description">{trip.description}</p><div className="trip-card-foot"><span><Users size={14}/>{trip.people} 位旅伴</span><span className={`status-pill ${tripStatus(trip).cls}`}>{tripStatus(trip).label}</span></div></div></Link>{canManage(trip) && <div className="trip-card-actions"><button type="button" className="trip-card-action" onClick={() => onSettings(trip)}><Settings size={15}/> 旅行設置</button><button type="button" className="trip-card-action danger" onClick={() => onDelete(trip)}><Trash2 size={15}/> 刪除旅行</button></div>}</div>)}{filteredTrips.length === 0 && !loading && <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-trip.webp" alt="背著背包看地圖的橘色圖釘" width={800} height={800} loading="lazy" sizes="180px"/><b>{query || tripFilter !== "all" ? "找不到符合的旅行" : "還沒有自己的旅行"}</b><span>{query ? "換個關鍵字找找看，或建立一趟新的小旅行。" : "建立一趟，或從下方範例模板一鍵複製開始！"}</span></div>}</div>
     <section className="template-section" id="templates"><div className="section-heading"><div><p className="eyebrow">EXAMPLE TEMPLATES</p><h2>範例旅行模板</h2></div><Link className="text-link" href="/templates">看全部模板 <ArrowRight size={15}/></Link></div>
     <p className="template-note">下面三趟是內建範例，<b>不是你的旅行</b>。點「用這個模板建立我的旅行」，就會複製一份屬於你的行程。</p>
     <div className="template-grid">{starterTrips.map(trip => <TemplateCard key={trip.id} trip={trip} onUseTemplate={onUseTemplate} copying={copyingTemplateId === Number(trip.id)} signedIn={signedIn} compact />)}</div></section>
@@ -3149,7 +3149,7 @@ function TemplateCard({ trip, onUseTemplate, copying, signedIn, compact = false,
   return <article className="template-card">
     <TripCover trip={trip}/>
     <div className="template-card-body">
-      <div className="trip-card-title"><h3>{trip.name}</h3><span className="trip-source demo">範例模板</span></div>
+      <div className="trip-card-title"><span className="trip-source demo">範例模板</span><h3>{trip.name}</h3></div>
       <p className="trip-meta"><MapPin size={14}/>{trip.place} · <CalendarDays size={14}/>{trip.dates}</p>
       <p className="trip-description">{trip.description}</p>
       <div className="template-meta">
@@ -3361,15 +3361,15 @@ function AlbumPage({ photos, photoMeta, trip, onUpload }: { photos: string[]; ph
   return <><PageHeading eyebrow="LITTLE MOMENTS, KEPT HERE" title="旅行相簿" description="把旅途中的風景和笑聲，都好好收藏起來。照片保持原本形狀，不裁切。" action={<label className="btn primary upload-btn"><ImagePlus size={17}/> 上傳照片<input type="file" accept="image/*" multiple onChange={e => onUpload(e.target.files)}/></label>}/>
   <CompressionPicker compact/>
   <div className="trip-context"><span>{trip.emoji}</span><div><b>{trip.name}</b><small>{trip.dates} · 共有相簿{isTemplateTrip(trip) ? "（範例模板）" : ""}</small></div></div>
-  <div className="album-date"><span><CalendarDays size={20}/></span><div><b>旅行預告小相簿</b><small>依拍攝／上傳時間標示年月日時</small></div><span className="photo-count">{6 + photos.length} 張回憶</span></div>
+  <div className="album-date"><span><CalendarDays size={20}/></span><div><b>旅行預告小相簿</b><small>日期淺淺標在每張照片右下角</small></div><span className="photo-count">{6 + photos.length} 張回憶</span></div>
   <div className="photo-masonry">
     {photos.map((photo, i) => { const meta = photoMeta.find(m => m.src === photo); return <figure className="photo-tile uploaded" key={`${photo.slice(0, 30)}${i}`}>
-      <span className="photo-frame"><Image width={800} height={600} unoptimized loading="lazy" src={photo} alt="上傳的旅行照片"/></span>
-      <figcaption className="photo-meta"><time dateTime={meta?.uploadedAt}>{meta ? formatPhotoDateTime(meta.uploadedAt) : "剛剛"}</time><span>你上傳</span></figcaption>
+      <span className="photo-frame"><Image width={0} height={0} sizes="(max-width: 900px) 50vw, 33vw" unoptimized loading="lazy" src={photo} alt="上傳的旅行照片"/><time className="photo-date-stamp" dateTime={meta?.uploadedAt}>{meta ? formatPhotoDateTime(meta.uploadedAt) : ""}</time></span>
+      <figcaption className="photo-meta"><span>你上傳</span></figcaption>
     </figure>; })}
     {demo.map((photo, i) => <figure className="photo-tile" key={photo}>
-      <span className="photo-frame"><Image width={800} height={600} unoptimized loading="lazy" src={photo} alt="範例旅行照片"/></span>
-      <figcaption className="photo-meta"><time dateTime={demoTimes[i]}>{formatPhotoDateTime(demoTimes[i])}</time><span>{["小安", "米米", "阿哲"][i % 3]}</span></figcaption>
+      <span className="photo-frame"><Image width={0} height={0} sizes="(max-width: 900px) 50vw, 33vw" unoptimized loading="lazy" src={photo} alt="範例旅行照片"/><time className="photo-date-stamp" dateTime={demoTimes[i]}>{formatPhotoDateTime(demoTimes[i])}</time></span>
+      <figcaption className="photo-meta"><span>{["小安", "米米", "阿哲"][i % 3]}</span></figcaption>
     </figure>)}
   </div>
   <div className="album-footnote"><Camera size={15}/> Demo 模式：上傳照片只保存在這台裝置的瀏覽器（localStorage），最多 12 張、每張 15MB 以內會自動壓縮；清除瀏覽器資料就會消失，也不會同步給旅伴。共用電腦請不要上傳私人照片。</div></>;
@@ -3801,36 +3801,27 @@ function CloudAlbumPage({ trip, cloudTrips, onSelectTrip, photos, loading, error
   const [captionText, setCaptionText] = useState("");
   const nameOf = (userId: string) => userId === currentUserId ? "你" : members.find(m => m.user_id === userId)?.display_name || "旅伴";
   const timeOf = (photo: CloudPhoto) => formatPhotoDateTime(photo.taken_at || photo.created_at);
-  const dayGroups = photos.reduce<Array<{ day: string; items: CloudPhoto[] }>>((groups, photo) => {
-    const day = timeOf(photo).slice(0, 10) || "日期未記錄";
-    const group = groups.find(g => g.day === day);
-    if (group) group.items.push(photo); else groups.push({ day, items: [photo] });
-    return groups;
-  }, []);
   return <>
     <PageHeading eyebrow="LITTLE MOMENTS · CLOUD" title="旅行相簿" description={tripStatus(trip).key === "ended" ? "這趟旅行已結束，仍可補傳照片，回顧回放會自動更新。" : "雲端共有相簿：旅伴上傳的照片大家都看得到，回顧時間軸也會用到。"}
       action={<label className="btn primary upload-btn"><ImagePlus size={17} /> {saving ? "上傳中…" : "上傳照片"}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={saving} onChange={e => { onUpload(e.target.files); e.target.value = ""; }} /></label>} />
     <CompressionPicker compact/><CloudTripBar trip={trip} cloudTrips={cloudTrips} onSelectTrip={onSelectTrip} note="共有相簿 · 只有旅行成員看得到" />
     {loading ? <p className="trip-load-message" role="status">正在讀取雲端相簿…</p>
       : error ? <p className="auth-feedback error" role="alert">{error}</p>
-      : photos.length ? <>{dayGroups.map(group => <section className="album-day" key={group.day} aria-label={`${group.day} 的照片`}>
-          <h3 className="album-day-title"><CalendarDays size={16}/> {group.day}<span>{group.items.length} 張</span></h3>
-          <div className="photo-masonry">{group.items.map(photo => <figure className="photo-tile uploaded cloud-photo-tile" key={photo.id} role="button" tabIndex={0} aria-label={`放大照片 ${photo.caption || ""}，${timeOf(photo)}`}
+      : photos.length ? <div className="photo-masonry">{photos.map(photo => <figure className="photo-tile uploaded cloud-photo-tile" key={photo.id} role="button" tabIndex={0} aria-label={`放大照片 ${photo.caption || ""}`}
             onClick={() => { setViewer(photo); setCaptionText(photo.caption || ""); }}
             onKeyDown={e => { if (e.key === "Enter") { setViewer(photo); setCaptionText(photo.caption || ""); } }}>
             <span className="photo-frame">
-              {photo.signedUrl ? <Image width={800} height={600} unoptimized loading="lazy" src={photo.signedUrl} alt={photo.caption || "旅行照片"}/> : <span className="cloud-photo-empty"><Camera size={22}/></span>}
+              {photo.signedUrl ? <><Image width={0} height={0} sizes="(max-width: 900px) 50vw, 33vw" unoptimized loading="lazy" src={photo.signedUrl} alt={photo.caption || "旅行照片"}/><time className="photo-date-stamp" dateTime={photo.taken_at || photo.created_at}>{timeOf(photo)}</time></> : <span className="cloud-photo-empty"><Camera size={22}/></span>}
               {photo.uploaded_by === currentUserId && <span className="cloud-photo-delete" onClick={e => e.stopPropagation()}><DeleteButton label="照片" saving={saving} onDelete={() => onDelete(photo)} /></span>}
             </span>
-            <figcaption className="photo-meta"><time dateTime={photo.taken_at || photo.created_at}>{timeOf(photo)}</time><span>{nameOf(photo.uploaded_by)}{photo.caption ? ` · ${photo.caption}` : ""}</span></figcaption>
+            <figcaption className="photo-meta"><span>{nameOf(photo.uploaded_by)}{photo.caption ? ` · ${photo.caption}` : ""}</span></figcaption>
           </figure>)}</div>
-        </section>)}</>
       : <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-photo.webp" alt="拿著相機的綠色圖釘" width={800} height={800} loading="lazy" sizes="180px"/><b>共有相簿還是空的</b><span>上傳第一張照片，旅伴馬上看得到。</span></div>}
     {viewer && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setViewer(null); }}>
       <div className="modal-card photo-viewer" role="dialog" aria-modal="true" aria-label="照片大圖">
         <button className="modal-close" onClick={() => setViewer(null)} aria-label="關閉"><X size={19}/></button>
-        {viewer.signedUrl ? <Image width={1200} height={900} unoptimized src={viewer.signedUrl} alt={viewer.caption || "旅行照片"}/> : <p className="muted">照片讀取中…</p>}
-        <p className="muted">{nameOf(viewer.uploaded_by)} · {timeOf(viewer)}</p>
+        {viewer.signedUrl ? <><Image className="photo-viewer-img" width={0} height={0} sizes="100vw" unoptimized src={viewer.signedUrl} alt={viewer.caption || "旅行照片"}/></> : <p className="muted">照片讀取中…</p>}
+        <p className="muted">{nameOf(viewer.uploaded_by)} 上傳</p>
         {viewer.uploaded_by === currentUserId
           ? <form className="photo-caption-row" onSubmit={e => { e.preventDefault(); onCaption(viewer, captionText.trim()); setViewer({ ...viewer, caption: captionText.trim() }); }}>
               <input value={captionText} onChange={e => setCaptionText(e.target.value)} maxLength={1000} placeholder="寫一句照片說明…" aria-label="照片說明"/>

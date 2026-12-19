@@ -857,3 +857,24 @@ button,a,input,textarea,select,label{touch-action:manipulation}
   .photo-meta{font-size:11px;padding-top:5px}
   .album-day-title{font-size:15px}
 }
+
+/* ===== 2026-12-19 徽章／相簿比例與日期浮水印／防閃爍 ===== */
+/* 1) 徽章靜態獨立列在標題上方，永不重疊（DOM 順序亦已改徽章在前） */
+.trip-card .trip-card-title,.template-card .trip-card-title{display:block;position:static;min-width:0}
+.trip-card .trip-card-title .trip-source,.template-card .trip-card-title .trip-source{position:static;display:inline-flex;margin:0 0 6px;transform:none}
+.trip-card .trip-card-title h3,.template-card .trip-card-title h3{position:static;display:block;margin:0;transform:none;overflow-wrap:anywhere}
+/* 2) 相簿預覽保持每張原始比例：不用固定高度、不用 cover 裁切 */
+.photo-masonry .photo-tile{height:auto!important}
+.photo-frame img{width:100%;height:auto;max-width:100%;object-fit:contain;background:#eef5ec}
+.photo-viewer-img{display:block;width:100%;height:auto;max-height:72dvh;object-fit:contain;border-radius:12px;background:#f4f7f0}
+/* 3) 日期半透明浮水印在預覽右下角；大圖檢視不顯示 */
+.photo-date-stamp{position:absolute;right:8px;bottom:8px;z-index:2;padding:2px 7px;border-radius:999px;background:rgba(30,45,36,.38);color:rgba(255,255,255,.92);font-size:11px;font-weight:600;line-height:1.5;letter-spacing:.02em;font-variant-numeric:tabular-nums;backdrop-filter:blur(3px);pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.35)}
+.photo-meta time{display:none}
+/* 4) 防閃爍：背景色先行、頁面進場不再從透明閃入、載入畫面平滑 */
+html{background:#fbfaf5;color-scheme:light}
+body{background:#fbfaf5}
+@keyframes hope-page-in{from{transform:translateY(4px)}to{transform:none}}
+.page-enter{animation:hope-page-in .18s ease both}
+.timeline,.plan-item,.empty-state{animation:none}
+.loading-screen{animation:none;background:#fbfaf5}
+@media(max-width:600px){.photo-date-stamp{font-size:10px;right:6px;bottom:6px;padding:1px 6px}}

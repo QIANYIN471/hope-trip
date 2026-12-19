@@ -56,8 +56,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="zh-Hant">
-      <body>{children}</body>
+    <html lang="zh-Hant" style={{ backgroundColor: "#fbfaf5" }}>
+      <head><link rel="preload" as="image" href="/illustrations/loading.webp" /></head>
+      <body style={{ backgroundColor: "#fbfaf5" }}>{children}</body>
     </html>
   );
 }
