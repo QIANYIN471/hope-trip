@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import {
   Album, ArrowLeft, ArrowRight, BedDouble, Bell, BookOpen, Bus, Calculator, CalendarDays, CalendarRange, Camera,
   Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Cloud, Compass, Flower2, Hand, Heart,
-  CircleAlert, Home, ImageIcon, ImagePlus, Landmark, Laugh, Leaf, LogOut, Mail, MapPin, Menu, MessageCircle, Mic, MoreHorizontal, Navigation, PartyPopper, Plus, Receipt, Reply, ShoppingBag, Square, ThumbsUp,
+  CircleAlert, Home, ImageIcon, ImagePlus, Landmark, Laugh, Leaf, LogOut, Mail, MapPin, Menu, MessageCircle, Mic, Navigation, PartyPopper, Plus, Receipt, Reply, ShoppingBag, Square, ThumbsUp,
   Pencil, Search, Send, Settings, Smile, Sprout, Sunset, Ticket, Trash2, UtensilsCrossed, Volume2, VolumeX, Share2, Sparkles, Star, Sun, Users, Wallet, X, EyeOff, Flag, UserPlus, CloudSun, Luggage, GripVertical, Download,
 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -24,7 +24,7 @@ const LocationThumb = dynamic(() => import("@/components/trip-map").then(m => m.
 type Trip = { id: string | number; name: string; place: string; dates: string; start: string; end: string; people: number; tone: string; emoji: string; description: string; source?: "demo" | "supabase"; isTemplate?: boolean; templateId?: number; budgetEstimate?: number; cover?: string; coverUrl?: string; budget?: number | null; status?: "planned" | "ongoing" | "ended" };
 type Expense = { id: number; title: string; amount: number; category: string; payer: string; date: string };
 type Diary = { id: number; title: string; day: string; body: string; photo?: string };
-type Post = { id: number; place: string; author: string; description: string; emoji: string; liked: boolean; rating: string; category?: string; address?: string; region?: string; latitude?: number | null; longitude?: number | null; images?: string[] };
+type Post = { id: number; place: string; author: string; description: string; emoji: string; liked: boolean; rating: string; category?: string; categories?: string[]; address?: string; region?: string; latitude?: number | null; longitude?: number | null; images?: string[] };
 type Message = { id: number; author: string; text: string; time: string; mine?: boolean; kind?: "text" | "image" | "audio" | "location"; image?: string; images?: string[]; audio?: string; audioSeconds?: number; latitude?: number; longitude?: number; replyTo?: number; reactions?: string[]; edited?: boolean };
 type Plan = { id: number; tripId?: number; day: number; time: string; name: string; place: string; note: string; emoji: string; latitude?: number | null; longitude?: number | null };
 type TripMember = { user_id: string; role: "owner" | "member"; joined_at: string; display_name: string; avatar_url: string | null; last_read_at?: string | null; last_read_message_id?: string | null };
@@ -39,14 +39,25 @@ type CloudDiary = { id: string; trip_id: string; entry_date: string; title: stri
 type CloudMessage = { id: string; trip_id: string; sender_id: string; content: string; created_at: string; type?: string; attachment_path?: string | null; attachment_paths?: string[] | null; latitude?: number | null; longitude?: number | null; audio_seconds?: number | null; reply_to?: string | null; edited_at?: string | null; signedUrl?: string; signedUrls?: string[] };
 type CloudReaction = { message_id: string; user_id: string; emoji: string };
 type CloudPhoto = { id: string; trip_id: string; uploaded_by: string; storage_path: string; caption: string; taken_at: string | null; created_at: string; signedUrl?: string };
-type CloudPost = { id: string; author_id?: string; place_name: string; description: string; address: string; image_url: string | null; image_urls?: string[] | null; latitude?: number | null; longitude?: number | null; category?: string | null; region?: string | null; created_at: string; author_name?: string; author_avatar_url?: string | null };
+type CloudPost = { id: string; author_id?: string; place_name: string; description: string; address: string; image_url: string | null; image_urls?: string[] | null; latitude?: number | null; longitude?: number | null; category?: string | null; categories?: string[] | null; region?: string | null; created_at: string; author_name?: string; author_avatar_url?: string | null };
 // 收藏景點庫：雲端貼文存 post_favorites，未登入／範例貼文存本機快照，統一成 FavoriteSpot。
-type FavoriteSpot = { key: string; cloudPostId?: string; name: string; description: string; address: string; category: string; region: string; latitude: number | null; longitude: number | null; image: string | null };
+type FavoriteSpot = { key: string; cloudPostId?: string; name: string; description: string; address: string; category: string; categories?: string[]; region: string; latitude: number | null; longitude: number | null; image: string | null };
 type PostReaction = { post_id: string; user_id: string; emoji: string };
 type PostComment = { id: string; post_id: string; author_id: string; content: string; created_at: string; author_name?: string; author_avatar_url?: string | null };
 type CloudList<T> = { tripId: string | null; items: T[]; loading: boolean; error: string };
 const emptyCloudList = <T,>(): CloudList<T> => ({ tripId: null, items: [], loading: false, error: "" });
 const EXPENSE_CATEGORIES: Record<string, string> = { food: "餐飲", transport: "交通", lodging: "住宿", tickets: "門票", shopping: "購物", other: "其他" };
+const POST_CATEGORIES = ["景點", "美食", "咖啡與甜點", "住宿", "交通", "其他"];
+// 社群分類可複選：categories 陣列為主，舊 category 單值同步相容（存第一個）。
+function normalizeCategories(input: unknown, fallback?: string | null): string[] {
+  const raw = Array.isArray(input) ? input : typeof input === "string" ? input.split(/[、,，/]/) : [];
+  const valid = [...new Set(raw.map(v => String(v).trim()).filter(v => POST_CATEGORIES.includes(v)))];
+  if (valid.length) return valid;
+  return fallback && POST_CATEGORIES.includes(fallback) ? [fallback] : ["景點"];
+}
+function postCategories(post: { categories?: string[] | null; category?: string | null }): string[] {
+  return normalizeCategories(post.categories, post.category);
+}
 const MAX_EXPENSE_TWD = 10000000;
 const REGIONS = ["全部地區", "台北", "新北", "桃園", "台中", "台南", "高雄", "基隆", "新竹", "苗栗", "彰化", "南投", "雲林", "嘉義", "屏東", "宜蘭", "花蓮", "台東", "澎湖", "金門", "馬祖", "日本", "韓國", "其他"];
 function regionOf(address?: string | null, region?: string | null) {
@@ -172,9 +183,9 @@ const startExpenses: Expense[] = [
   { id: 3, title: "抹茶拿鐵和點心", amount: 680, category: "餐飲", payer: "小安", date: "12/19" },
 ];
 const startPosts: Post[] = [
-  { id: 1, place: "京都・哲學之道", author: "小安", description: "早上人很少，沿著水道散步超療癒，記得帶一杯熱咖啡。", emoji: "🍁", liked: false, rating: "散步推薦" },
-  { id: 2, place: "台南・漁光島", author: "米米", description: "夕陽把整片海染成橘色，坐在沙灘上發呆就是最好的行程。", emoji: "🌅", liked: true, rating: "私房景點" },
-  { id: 3, place: "花蓮・山度空間", author: "阿哲", description: "海景咖啡配上山線的風，窗邊的位置一定要先預約！", emoji: "☕", liked: false, rating: "咖啡地圖" },
+  { id: 1, place: "京都・哲學之道", author: "小安", description: "早上人很少，沿著水道散步超療癒，記得帶一杯熱咖啡。", emoji: "🍁", liked: false, rating: "散步推薦", categories: ["景點"], category: "景點" },
+  { id: 2, place: "台南・漁光島", author: "米米", description: "夕陽把整片海染成橘色，坐在沙灘上發呆就是最好的行程。", emoji: "🌅", liked: true, rating: "私房景點", categories: ["景點"], category: "景點" },
+  { id: 3, place: "花蓮・山度空間", author: "阿哲", description: "海景咖啡配上山線的風，窗邊的位置一定要先預約！", emoji: "☕", liked: false, rating: "咖啡地圖", categories: ["景點", "咖啡與甜點"], category: "景點" },
 ];
 const DEMO_DATA_VERSION = 2;
 const startPlans: Plan[] = [
@@ -235,6 +246,13 @@ function routeDistanceKm(spots: RecapSpot[]) {
   return total;
 }
 function formatKm(km: number) { return km >= 100 ? `${Math.round(km).toLocaleString()} 公里` : `${km.toFixed(1)} 公里`; }
+function formatPhotoDateTime(value?: string | null) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 // 範例回顧照片（示意圖＋範例時間點，之後接雲端 photos 表時以 taken_at 為準）
 const sampleRecapPhotos: RecapPhoto[] = [
   { id: "sample-kyoto-1", tripKey: "demo:1", src: "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=800&q=80", caption: "清水寺的午後", takenAt: "2026-12-18T15:42:00", author: "小安", sample: true },
@@ -1863,18 +1881,20 @@ export default function HopeTripApp() {
     if (!place || !description) return;
     const files = (d.getAll("post_images") as File[]).filter(file => file.size > 0 && !validateUploadImage(file)).slice(0, 6);
     const images = await Promise.all(files.map(file => downscaleImage(file, 1920).then(blobToDataUrl).catch(() => "")));
+    const categories = normalizeCategories(d.getAll("categories").map(String), null);
+    if (!d.getAll("categories").length) { showToast("請至少選一個分類（可複選）"); return; }
     const address = String(d.get("address") || "").trim();
     const region = String(d.get("region") || "") || regionOf(address);
     const newImages = images.filter(Boolean);
     if (editingDemoPost) {
       setPosts(current => current.map(p => p.id === editingDemoPost.id ? { ...p, place, description,
-        category: String(d.get("category") || "景點"), address, region,
+        category: categories[0], categories, address, region,
         latitude: parseCoordinate(d.get("latitude"), -90, 90), longitude: parseCoordinate(d.get("longitude"), -180, 180),
         images: newImages.length ? newImages : p.images } : p));
       setEditingDemoPost(null); setModal(""); showToast("貼文已更新"); return;
     }
     setPosts([{ id: Date.now(), place, author: "你", description, emoji: "📍", liked: false, rating: "新分享",
-      category: String(d.get("category") || "景點"), address, region,
+      category: categories[0], categories, address, region,
       latitude: parseCoordinate(d.get("latitude"), -90, 90), longitude: parseCoordinate(d.get("longitude"), -180, 180),
       images: newImages }, ...posts]);
     setModal(""); showToast("景點分享已發布");
@@ -2279,15 +2299,22 @@ export default function HopeTripApp() {
       if (section === "community" && !postsFresh) setCloudPosts(current => ({ ...current, loading: true, error: "" }));
       const supabase = createClient();
       const columns = authUserId
-        ? "id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, region, created_at"
-        : "id, place_name, description, address, image_url, image_urls, latitude, longitude, category, region, created_at";
+        ? "id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, categories, region, created_at"
+        : "id, place_name, description, address, image_url, image_urls, latitude, longitude, category, categories, region, created_at";
       const legacyColumns = authUserId
         ? "id, author_id, place_name, description, address, image_url, created_at"
         : "id, place_name, description, address, image_url, created_at";
       (section === "community" && !postsFresh ? Promise.resolve(supabase.from("public_posts").select(columns as never).order("created_at", { ascending: false }).limit(50)) : Promise.resolve({ data: null, error: null }))
-        .then(async result => result.error
-          ? supabase.from("public_posts").select(legacyColumns as never).order("created_at", { ascending: false }).limit(50)
-          : result)
+        .then(async result => {
+          if (!result.error) return result;
+          const midColumns = authUserId
+            ? "id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, region, created_at"
+            : "id, place_name, description, address, image_url, image_urls, latitude, longitude, category, region, created_at";
+          const mid = await supabase.from("public_posts").select(midColumns as never).order("created_at", { ascending: false }).limit(50);
+          return mid.error
+            ? supabase.from("public_posts").select(legacyColumns as never).order("created_at", { ascending: false }).limit(50)
+            : mid;
+        })
         .then(async result => { if (!result.data && !result.error) return result; return result; })
         .then(async ({ data, error }) => {
           if (error) throw error;
@@ -2315,8 +2342,9 @@ export default function HopeTripApp() {
             const ids = (data ?? []).map(row => row.post_id as string);
             setFavoritePostIds(ids);
             if (!ids.length) { setCloudFavoritePosts([]); return; }
-            const cols = "id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, region, created_at";
+            const cols = "id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, categories, region, created_at";
             let result = await supabase.from("public_posts").select(cols as never).in("id", ids);
+            if (result.error) result = await supabase.from("public_posts").select("id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, region, created_at" as never).in("id", ids) as typeof result;
             if (result.error) result = await supabase.from("public_posts").select("id, author_id, place_name, description, address, image_url, created_at" as never).in("id", ids) as typeof result;
             if (!active || result.error || !result.data) return;
             const rows = result.data as unknown as CloudPost[];
@@ -2576,7 +2604,9 @@ export default function HopeTripApp() {
     const place = String(d.get("place") || "").trim();
     const description = String(d.get("description") || "").trim();
     const address = String(d.get("address") || "").trim().slice(0, 500);
-    const category = String(d.get("category") || "景點");
+    const categories = normalizeCategories(d.getAll("categories").map(String), null);
+    if (!d.getAll("categories").length) { showToast("請至少選一個分類（可複選）"); return; }
+    const category = categories[0];
     const region = String(d.get("region") || "") || regionOf(address);
     const latitude = parseCoordinate(d.get("latitude"), -90, 90);
     const longitude = parseCoordinate(d.get("longitude"), -180, 180);
@@ -2601,11 +2631,22 @@ export default function HopeTripApp() {
       const keepImages = editingPost ? (editingPost.image_urls?.length ? editingPost.image_urls : editingPost.image_url ? [editingPost.image_url] : []) : [];
       const finalImages = imageUrls.length ? imageUrls : keepImages;
       const row = { author_id: authUserId, place_name: place, description, address,
-        image_url: finalImages[0] ?? null, image_urls: finalImages, latitude, longitude, category, region };
-      const selectCols = "id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, region, created_at";
+        image_url: finalImages[0] ?? null, image_urls: finalImages, latitude, longitude, category, categories, region };
+      const selectCols = "id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, categories, region, created_at";
       let result = editingPost
         ? await supabase.from("public_posts").update(row).eq("id", editingPost.id).eq("author_id", authUserId).select(selectCols as never).single()
         : await supabase.from("public_posts").insert(row).select(selectCols as never).single();
+      if (result.error && /categories/i.test(errorMessage(result.error, ""))) {
+        const { categories: _omit, ...rowNoCategories } = row;
+        void _omit;
+        result = editingPost
+          ? await supabase.from("public_posts").update(rowNoCategories).eq("id", editingPost.id).eq("author_id", authUserId).select("id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, region, created_at" as never).single()
+          : await supabase.from("public_posts").insert(rowNoCategories).select("id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, region, created_at" as never).single();
+        if (!result.error) {
+          (result.data as unknown as CloudPost).categories = categories;
+          showToast("貼文已儲存；執行合併 SQL 後多個分類會完整保存");
+        }
+      }
       if (result.error && /image_urls|latitude|longitude|category|region|column|42703|PGRST204/i.test(errorMessage(result.error, ""))) {
         const legacyRow = { author_id: authUserId, place_name: place, description, address, image_url: finalImages[0] ?? null };
         result = editingPost
@@ -2630,7 +2671,7 @@ export default function HopeTripApp() {
   const favoriteSpots: FavoriteSpot[] = [
     ...cloudFavoritePosts.map(post => ({
       key: post.id, cloudPostId: post.id, name: post.place_name, description: post.description || "",
-      address: post.address || "", category: post.category || "景點", region: regionOf(post.address, post.region),
+      address: post.address || "", category: postCategories(post).join("、"), categories: postCategories(post), region: regionOf(post.address, post.region),
       latitude: post.latitude ?? null, longitude: post.longitude ?? null,
       image: (post.image_urls?.length ? post.image_urls[0] : post.image_url) ?? null,
     })),
@@ -3029,7 +3070,7 @@ export default function HopeTripApp() {
     <nav className="mobile-nav">{navItems.slice(0, 5).map(({ href, label, icon: Icon }) => <Link key={href} href={href} className={(section === "home" ? href === "/" : href === `/${section}`) ? "active" : ""}><Icon size={20}/><span>{label === "我的旅行" ? "旅行" : label === "行程管理" ? "行程" : label === "共同記帳" ? "記帳" : label === "旅行相簿" ? "相簿" : "首頁"}</span></Link>)}</nav>
     {toast && <div className="toast" role="status" aria-live="polite"><span><Check size={14}/></span>{toast}</div>}
     {modal && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !tripSaving && !inviteSaving && !cloudSaving && !styleSaving && !deleteSaving) setModal(""); }}><div className="modal-card" role="dialog" aria-modal="true"><button className="modal-close" onClick={() => !tripSaving && !inviteSaving && !cloudSaving && !styleSaving && !deleteSaving && setModal("")} aria-label="關閉" disabled={tripSaving || inviteSaving || cloudSaving || styleSaving || deleteSaving}><X size={19}/></button>{modal === "trip" ? <CreateTripForm onSubmit={submitTrip} saving={tripSaving} error={tripError}/> : modal === "trip-settings" && settingsTrip ? <TripSettingsForm key={String(settingsTrip.id)} trip={settingsTrip} onSubmit={submitTripSettings} saving={styleSaving} error={styleError} onDelete={() => openDeleteTrip(settingsTrip)}/> : modal === "trip-delete" && deleteTarget ? <DeleteTripForm key={String(deleteTarget.id)} trip={deleteTarget} onConfirm={deleteTrip} onCancel={() => { setModal(""); setDeleteTarget(null); }} saving={deleteSaving} error={deleteError}/> : modal === "invite" ? <InviteForm email={inviteEmail} setEmail={setInviteEmail} onSubmit={submitInvite} saving={inviteSaving} error={inviteError} tripName={activeTrip.name} lastInvitedEmail={lastInvitedEmail} onCopyMessage={() => copyInviteMessage(activeTrip.name, lastInvitedEmail || inviteEmail.trim())}/> : modal === "cloud-plan" ? <CloudPlanForm plan={editingPlan} defaultDate={cloudPlanDate || activeTrip.start || todayLocal()} onSubmit={submitCloudPlan} saving={cloudSaving} error={cloudFormError}/> : modal === "cloud-expense" ? <CloudExpenseForm key={editingExpense?.id ?? "new"} expense={editingExpense} shareMemberIds={editingExpense ? cloudShares.filter(share => share.expense_id === editingExpense.id).map(share => share.user_id) : []}
-          shareAmounts={editingExpense ? Object.fromEntries(cloudShares.filter(share => share.expense_id === editingExpense.id).map(share => [share.user_id, share.share_amount_twd])) : {}} members={tripRosterReady ? tripMembers : []} currentUserId={authUserId} onSubmit={submitCloudExpense} saving={cloudSaving} error={cloudFormError}/> : modal === "cloud-diary" ? <CloudDiaryForm diary={editingDiary} defaultDate={activeTrip.start || todayLocal()} onSubmit={submitCloudDiary} saving={cloudSaving} error={cloudFormError}/> : modal === "favorite-picker" ? <FavoritePicker favorites={favoriteSpots} saving={cloudSaving} onPick={addFavoriteToItinerary} onRemove={toggleFavoriteSpot}/> : <ModalForm type={modal} expense={editingDemoExpense} postInitial={editingPost ? { place: editingPost.place_name, description: editingPost.description, category: editingPost.category || "景點", address: editingPost.address, region: editingPost.region || "", latitude: editingPost.latitude, longitude: editingPost.longitude, images: editingPost.image_urls?.length ? editingPost.image_urls : editingPost.image_url ? [editingPost.image_url] : [] } : editingDemoPost ? { place: editingDemoPost.place, description: editingDemoPost.description, category: editingDemoPost.category, address: editingDemoPost.address, region: editingDemoPost.region, latitude: editingDemoPost.latitude, longitude: editingDemoPost.longitude, images: editingDemoPost.images } : null} onTrip={submitTrip} onExpense={submitExpense} onDiary={submitDiary} onPlan={submitPlan} onPost={authUserId && supabaseConfigured ? submitCloudPost : submitPost} />}</div></div>}
+          shareAmounts={editingExpense ? Object.fromEntries(cloudShares.filter(share => share.expense_id === editingExpense.id).map(share => [share.user_id, share.share_amount_twd])) : {}} members={tripRosterReady ? tripMembers : []} currentUserId={authUserId} onSubmit={submitCloudExpense} saving={cloudSaving} error={cloudFormError}/> : modal === "cloud-diary" ? <CloudDiaryForm diary={editingDiary} defaultDate={activeTrip.start || todayLocal()} onSubmit={submitCloudDiary} saving={cloudSaving} error={cloudFormError}/> : modal === "favorite-picker" ? <FavoritePicker favorites={favoriteSpots} saving={cloudSaving} onPick={addFavoriteToItinerary} onRemove={toggleFavoriteSpot}/> : <ModalForm type={modal} expense={editingDemoExpense} postInitial={editingPost ? { place: editingPost.place_name, description: editingPost.description, category: editingPost.category || "景點", categories: postCategories(editingPost), address: editingPost.address, region: editingPost.region || "", latitude: editingPost.latitude, longitude: editingPost.longitude, images: editingPost.image_urls?.length ? editingPost.image_urls : editingPost.image_url ? [editingPost.image_url] : [] } : editingDemoPost ? { place: editingDemoPost.place, description: editingDemoPost.description, category: editingDemoPost.category, categories: postCategories(editingDemoPost), address: editingDemoPost.address, region: editingDemoPost.region, latitude: editingDemoPost.latitude, longitude: editingDemoPost.longitude, images: editingDemoPost.images } : null} onTrip={submitTrip} onExpense={submitExpense} onDiary={submitDiary} onPlan={submitPlan} onPost={authUserId && supabaseConfigured ? submitCloudPost : submitPost} />}</div></div>}
   </div>;
 }
 
@@ -3159,9 +3200,7 @@ function RecapPage({ trip, options, selectedKey, onSelect, spots, expenseTotal, 
   const distance = routeDistanceKm(spots);
   const ended = tripStatus(trip).key === "ended";
   const template = isTemplateTrip(trip);
-  const photoTime = (photo: RecapPhoto) => photo.takenAt
-    ? new Date(photo.takenAt).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })
-    : "時間未記錄";
+  const photoTime = (photo: RecapPhoto) => photo.takenAt ? formatPhotoDateTime(photo.takenAt) : "時間未記錄";
   const summary = [
   ` ${trip.name}｜旅行回顧`,
   ` ${trip.dates} · ${days} 天`,
@@ -3313,11 +3352,29 @@ function ItineraryPage({ trip, demoTrips, onSelectTrip, plans, day, setDay, onAd
     onDragOver={e => e.preventDefault()}
     onDrop={e => { e.preventDefault(); if (dragId == null || dragId === item.id) return;
       const ids = plans.map(p => p.id); const from = ids.indexOf(dragId); const to = ids.indexOf(item.id);
-      ids.splice(to, 0, ids.splice(from, 1)[0]); onReorder(ids); }}><div className="timeline-time">{item.time}</div><div className="timeline-rail"><span className={activeSpotId === String(item.id) ? "rail-active" : ""}>{itemIndex + 1}</span><i/></div><div className={`plan-card${activeSpotId === String(item.id) ? " plan-card-active" : ""}`} onClick={() => selectFromCard(String(item.id))}><div className="plan-card-top"><span className="drag-handle" title="拖曳排序"><GripVertical size={16}/></span><div><h3>{item.name}</h3><p><MapPin size={14}/>{item.place}</p></div><button className="dots" onClick={() => toast("景點選項：Demo 版可新增與查看")}><MoreHorizontal size={18}/></button></div><p className="plan-note"><Pencil size={12}/> {item.note}</p><div className="plan-card-foot"><span>預計停留 1.5 小時</span><a href={mapsUrl(item.name, item.place, item.latitude, item.longitude)} target="_blank" rel="noopener noreferrer"><Navigation size={14}/> Google Maps 導航</a><span className="plan-assignees">小安・米米</span></div></div></article>)}<button className="add-stop" onClick={onAdd}><Plus size={16}/> 把下一個期待的地方加進來</button></div>
+      ids.splice(to, 0, ids.splice(from, 1)[0]); onReorder(ids); }}><div className="timeline-time">{item.time}</div><div className="timeline-rail"><span className={activeSpotId === String(item.id) ? "rail-active" : ""}>{itemIndex + 1}</span><i/></div><div className={`plan-card${activeSpotId === String(item.id) ? " plan-card-active" : ""}`} onClick={() => selectFromCard(String(item.id))}><div className="plan-card-top"><span className="drag-handle" title="拖曳排序"><GripVertical size={16}/></span><div><h3>{item.name}</h3><p><MapPin size={14}/>{item.place}</p></div></div><p className="plan-note"><Pencil size={12}/> {item.note}</p><div className="plan-card-foot"><span>預計停留 1.5 小時</span><a href={mapsUrl(item.name, item.place, item.latitude, item.longitude)} target="_blank" rel="noopener noreferrer"><Navigation size={14}/> Google Maps 導航</a><span className="plan-assignees">小安・米米</span></div></div></article>)}<button className="add-stop" onClick={onAdd}><Plus size={16}/> 把下一個期待的地方加進來</button></div>
 </div></>; }
-function ExpensesPage({ expenses, members, total, trip, onAdd, onEdit, onDelete, toast }: { expenses: Expense[]; trip: Trip; members: string[]; total: number; onAdd: () => void; onEdit: (item: Expense) => void; onDelete: (id: number) => void; toast: (s: string) => void }) { const paid: Record<string, number> = { 小安: 9080, 阿哲: 920, 米米: 0, 你: 0 }; expenses.forEach(x => paid[x.payer] = (paid[x.payer] || 0) + (x.date === "今天" ? x.amount : 0)); return <><PageHeading eyebrow="TRAVEL WALLET" title="一起記帳" description="每一筆旅行花費，都清清楚楚記在這裡。" action={<Button onClick={onAdd}><Plus size={17}/> 新增支出</Button>}/><div className="trip-context"><span>⛩️</span><div><b>京都慢慢散步</b><small>2026/12/18 — 12/22 · 4 位旅伴</small></div><ChevronDown size={17}/></div><BudgetPanel trip={trip} total={total} toast={toast} byCategory={["餐飲","交通","住宿","門票","購物","其他"].map(label => ({ label, amount: expenses.filter(e => e.category === label).reduce((s, e) => s + e.amount, 0) }))}/><div className="expense-summary"><div className="total-expense"><div className="summary-icon"><Wallet size={20}/></div><span>旅行總支出</span><b>NT$ {total.toLocaleString()}</b><small>目前記錄 {expenses.length} 筆支出</small></div>{members.map((name,i)=><div className="person-expense" key={name}><span className={`member-avatar a${i}`}>{["🌼", "🐻", "🐱", "🍀"][i]}</span><small>{name} 已付款</small><b>NT$ {(paid[name] || 0).toLocaleString()}</b><span className="paid-label">實際付款</span></div>)}</div><div className="ledger-grid"><section className="detail-panel expense-list"><div className="panel-heading"><div><p className="eyebrow">RECENT EXPENSES</p><h2>支出明細</h2></div><button className="filter-chip">全部分類 <ChevronDown size={14}/></button></div>{expenses.length ? expenses.map((item,i)=><div className="expense-row" key={item.id}><span className={`expense-icon expense-${i%5}`}>{[<Home key="h" size={19}/>,<Bus key="b" size={19}/>,<UtensilsCrossed key="u" size={19}/>,<Receipt key="r" size={19}/>,<Ticket key="t" size={19}/>][i%5]}</span><div className="expense-desc"><b>{item.title}</b><span>{item.date} · {item.category} · {item.payer} 付款</span></div><strong>NT$ {item.amount.toLocaleString()}</strong><span className="cloud-actions"><button type="button" className="cloud-action" onClick={() => onEdit(item)}>編輯</button><DeleteButton label="支出" saving={false} onDelete={() => onDelete(item.id)}/></span></div>) : <div className="empty-state"><Receipt className="empty-icon" size={30}/><b>還沒有支出紀錄</b><span>新增第一筆旅行花費吧！</span></div>}</section><aside className="detail-panel split-card"><p className="eyebrow">FAIR SHARE</p><h2>分帳小幫手</h2><div className="split-doodle"><Calculator size={30}/></div><p>目前先以 4 位旅伴平均分攤，讓每個人都知道自己大約要準備多少。</p><div className="split-total"><span>每人平均支出</span><b>NT$ {Math.ceil(total / 4).toLocaleString()}</b></div><button className="btn secondary full" onClick={() => toast("Demo 分帳以均分試算，正式版會算每人應收應付 🧮")}>查看分帳明細 <ArrowRight size={15}/></button></aside></div><div className="money-demo-note">Demo 試算採新台幣整數金額，均分餘額由系統平均分配。</div></>; }
-function AlbumPage({ photos, photoMeta, trip, onUpload }: { photos: string[]; photoMeta: PhotoMeta[]; trip: Trip; onUpload: (f: FileList | null) => void }) { const demo = ["https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1478436127897-769e1b3f0f36?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1492571350019-22de08371fd3?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1528360983277-13d401cdc186?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1524413840807-0c3cb6fa808d?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1528164344705-47542687000d?auto=format&fit=crop&w=800&q=80"]; return <><PageHeading eyebrow="LITTLE MOMENTS, KEPT HERE" title="旅行相簿" description="把旅途中的風景和笑聲，都好好收藏起來。" action={<label className="btn primary upload-btn"><ImagePlus size={17}/> 上傳照片<input type="file" accept="image/*" multiple onChange={e => onUpload(e.target.files)}/></label>}/><CompressionPicker compact/><div className="trip-context"><span>{trip.emoji}</span><div><b>{trip.name}</b><small>{trip.dates} · 共有相簿{isTemplateTrip(trip) ? "（範例模板）" : ""}</small></div><ChevronDown size={17}/></div><div className="album-date"><span><CalendarDays size={20}/></span><div><b>旅行預告小相簿</b><small>2026 年 12 月 18 日</small></div><span className="photo-count">{6+photos.length} 張回憶</span></div><div className="photo-grid">{photos.map((photo,i)=><div className="photo-tile uploaded" key={`${photo.slice(0,30)}${i}`} style={{backgroundImage:`url("${photo}")`}}><span className="photo-overlay">你 · {photoMeta.find(m => m.src === photo) ? new Date(photoMeta.find(m => m.src === photo)!.uploadedAt).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "剛剛"}</span></div>)}{demo.map((photo,i)=><div className={`photo-tile photo-tile-${i}`} key={photo} style={{backgroundImage:`url("${photo}")`}}><span className="photo-overlay">{["小安","米米","阿哲"][i%3]} · 12/18</span></div>)}</div><div className="album-footnote"><Camera size={15}/> Demo 模式：上傳照片只保存在這台裝置的瀏覽器（localStorage），最多 12 張、每張 15MB 以內會自動壓縮；清除瀏覽器資料就會消失，也不會同步給旅伴。共用電腦請不要上傳私人照片。</div></>; }
-function DiaryPage({ diaries, onAdd }: { diaries: Diary[]; onAdd: () => void }) { return <><PageHeading eyebrow="POSTCARDS FROM OUR TRIP" title="旅行日記" description="那些只有一起旅行的人才懂的小小瞬間。" action={<Button onClick={onAdd}><Plus size={17}/> 寫一篇日記</Button>}/><div className="trip-context"><span></span><div><b>京都慢慢散步</b><small>旅行手帳 · 旅伴共同編輯</small></div><ChevronDown size={17}/></div><div className="diary-cover"><div className="diary-stamp">TRAVEL<br/>JOURNAL<br/><span><Flower2 size={18}/></span></div><div><p className="eyebrow">OUR KYOTO STORY</p><h2>京都，慢一點也沒關係。</h2><p>把日常留在身後，把喜歡的風景帶回來。</p></div><span className="diary-flower"><Flower2 size={30}/></span></div><div className="diary-list">{diaries.map((diary,i)=><article className="diary-entry" key={diary.id}><div className={`diary-entry-art diary-art-${i%3}`}>{[<Leaf key="l" size={26}/>,<Sunset key="s" size={26}/>,<Sprout key="p" size={26}/>][i%3]}</div><div className="diary-entry-copy"><span>{diary.day}</span><h3>{diary.title}</h3>{diary.photo && <Image className="diary-photo" width={800} height={600} unoptimized src={diary.photo} alt={`${diary.title} 照片`} loading="lazy"/>}<p>{diary.body}</p><div className="diary-entry-foot"><span>小安・米米・阿哲</span><span><MapPin size={13}/> 京都</span><span>NT$ 1,240</span></div></div><button className="dots"><MoreHorizontal size={18}/></button></article>)}</div></>; }
+function ExpensesPage({ expenses, members, total, trip, onAdd, onEdit, onDelete }: { expenses: Expense[]; trip: Trip; members: string[]; total: number; onAdd: () => void; onEdit: (item: Expense) => void; onDelete: (id: number) => void; toast: (s: string) => void }) { const [filter, setFilter] = useState("全部分類"); const [showSplit, setShowSplit] = useState(false); const paid: Record<string, number> = {}; expenses.forEach(x => paid[x.payer] = (paid[x.payer] || 0) + x.amount); const visible = filter === "全部分類" ? expenses : expenses.filter(e => e.category === filter); const perPerson = members.length ? total / members.length : 0; return <><PageHeading eyebrow="TRAVEL WALLET" title="一起記帳" description="每一筆旅行花費，都清清楚楚記在這裡。" action={<Button onClick={onAdd}><Plus size={17}/> 新增支出</Button>}/><div className="trip-context"><span>{trip.emoji}</span><div><b>{trip.name}</b><small>{trip.dates} · {members.length} 位旅伴（Demo）</small></div></div><BudgetPanel trip={trip} total={total} toast={() => undefined} byCategory={["餐飲","交通","住宿","門票","購物","其他"].map(label => ({ label, amount: expenses.filter(e => e.category === label).reduce((s, e) => s + e.amount, 0) }))}/><div className="expense-summary"><div className="total-expense"><div className="summary-icon"><Wallet size={20}/></div><span>旅行總支出</span><b>NT$ {total.toLocaleString()}</b><small>目前記錄 {expenses.length} 筆支出</small></div>{members.map((name,i)=><div className="person-expense" key={name}><span className={`member-avatar a${i}`}>{["🌼", "🐻", "🐱", "🍀"][i % 4]}</span><small>{name} 已付款</small><b>NT$ {(paid[name] || 0).toLocaleString()}</b><span className="paid-label">實際付款</span></div>)}</div><div className="ledger-grid"><section className="detail-panel expense-list"><div className="panel-heading"><div><p className="eyebrow">RECENT EXPENSES</p><h2>支出明細</h2></div><label className="expense-filter">分類篩選 <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="依分類篩選支出">{["全部分類", "餐飲", "交通", "住宿", "門票", "購物", "其他"].map(c => <option key={c}>{c}</option>)}</select></label></div>{visible.length ? visible.map((item,i)=><div className="expense-row" key={item.id}><span className={`expense-icon expense-${i%5}`}>{[<Home key="h" size={19}/>,<Bus key="b" size={19}/>,<UtensilsCrossed key="u" size={19}/>,<Receipt key="r" size={19}/>,<Ticket key="t" size={19}/>][i%5]}</span><div className="expense-desc"><b>{item.title}</b><span>{item.date} · {item.category} · {item.payer} 付款</span></div><strong>NT$ {item.amount.toLocaleString()}</strong><span className="cloud-actions"><button type="button" className="cloud-action" onClick={() => onEdit(item)}>編輯</button><DeleteButton label="支出" saving={false} onDelete={() => onDelete(item.id)}/></span></div>) : <div className="empty-state"><Receipt className="empty-icon" size={30}/><b>{expenses.length ? "這個分類還沒有支出" : "還沒有支出紀錄"}</b><span>{expenses.length ? "換個分類看看，或新增一筆。" : "新增第一筆旅行花費吧！"}</span></div>}</section><aside className="detail-panel split-card"><p className="eyebrow">FAIR SHARE</p><h2>分帳小幫手</h2><div className="split-doodle"><Calculator size={30}/></div><p>目前先以 {members.length} 位旅伴平均分攤，讓每個人都知道自己大約要準備多少。</p><div className="split-total"><span>每人平均支出</span><b>NT$ {Math.ceil(perPerson).toLocaleString()}</b></div><button className="btn secondary full" aria-expanded={showSplit} onClick={() => setShowSplit(v => !v)}>{showSplit ? "收合分帳明細" : "查看分帳明細"} <ArrowRight size={15}/></button>{showSplit && <ul className="split-detail">{members.map(name => { const diff = Math.round((paid[name] || 0) - perPerson); return <li key={name}><span>{name} 已付 NT$ {(paid[name] || 0).toLocaleString()}</span><b>{diff > 0 ? `應收 NT$ ${diff.toLocaleString()}` : diff < 0 ? `應付 NT$ ${Math.abs(diff).toLocaleString()}` : "剛剛好"}</b></li>; })}</ul>}</aside></div><div className="money-demo-note">Demo 試算採新台幣整數金額，均分餘額由系統平均分配。</div></>; }
+function AlbumPage({ photos, photoMeta, trip, onUpload }: { photos: string[]; photoMeta: PhotoMeta[]; trip: Trip; onUpload: (f: FileList | null) => void }) {
+  const demo = ['https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&w=800&q=80', 'https://images.unsplash.com/photo-1478436127897-769e1b3f0f36?auto=format&w=800&q=80', 'https://images.unsplash.com/photo-1492571350019-22de08371fd3?auto=format&w=800&q=80', 'https://images.unsplash.com/photo-1528360983277-13d401cdc186?auto=format&w=800&q=80', 'https://images.unsplash.com/photo-1524413840807-0c3cb6fa808d?auto=format&w=800&q=80', 'https://images.unsplash.com/photo-1528164344705-47542687000d?auto=format&w=800&q=80'];
+  const demoTimes = ['2026-12-18T15:42:00', '2026-12-18T13:18:00', '2026-12-18T18:12:00', '2026-12-19T10:26:00', '2026-12-19T14:05:00', '2026-12-19T16:30:00'];
+  return <><PageHeading eyebrow="LITTLE MOMENTS, KEPT HERE" title="旅行相簿" description="把旅途中的風景和笑聲，都好好收藏起來。照片保持原本形狀，不裁切。" action={<label className="btn primary upload-btn"><ImagePlus size={17}/> 上傳照片<input type="file" accept="image/*" multiple onChange={e => onUpload(e.target.files)}/></label>}/>
+  <CompressionPicker compact/>
+  <div className="trip-context"><span>{trip.emoji}</span><div><b>{trip.name}</b><small>{trip.dates} · 共有相簿{isTemplateTrip(trip) ? "（範例模板）" : ""}</small></div></div>
+  <div className="album-date"><span><CalendarDays size={20}/></span><div><b>旅行預告小相簿</b><small>依拍攝／上傳時間標示年月日時</small></div><span className="photo-count">{6 + photos.length} 張回憶</span></div>
+  <div className="photo-masonry">
+    {photos.map((photo, i) => { const meta = photoMeta.find(m => m.src === photo); return <figure className="photo-tile uploaded" key={`${photo.slice(0, 30)}${i}`}>
+      <span className="photo-frame"><Image width={800} height={600} unoptimized loading="lazy" src={photo} alt="上傳的旅行照片"/></span>
+      <figcaption className="photo-meta"><time dateTime={meta?.uploadedAt}>{meta ? formatPhotoDateTime(meta.uploadedAt) : "剛剛"}</time><span>你上傳</span></figcaption>
+    </figure>; })}
+    {demo.map((photo, i) => <figure className="photo-tile" key={photo}>
+      <span className="photo-frame"><Image width={800} height={600} unoptimized loading="lazy" src={photo} alt="範例旅行照片"/></span>
+      <figcaption className="photo-meta"><time dateTime={demoTimes[i]}>{formatPhotoDateTime(demoTimes[i])}</time><span>{["小安", "米米", "阿哲"][i % 3]}</span></figcaption>
+    </figure>)}
+  </div>
+  <div className="album-footnote"><Camera size={15}/> Demo 模式：上傳照片只保存在這台裝置的瀏覽器（localStorage），最多 12 張、每張 15MB 以內會自動壓縮；清除瀏覽器資料就會消失，也不會同步給旅伴。共用電腦請不要上傳私人照片。</div></>;
+}
+function DiaryPage({ diaries, onAdd }: { diaries: Diary[]; onAdd: () => void }) { return <><PageHeading eyebrow="POSTCARDS FROM OUR TRIP" title="旅行日記" description="那些只有一起旅行的人才懂的小小瞬間。" action={<Button onClick={onAdd}><Plus size={17}/> 寫一篇日記</Button>}/><div className="trip-context"><span></span><div><b>京都慢慢散步</b><small>旅行手帳 · 旅伴共同編輯</small></div></div><div className="diary-cover"><div className="diary-stamp">TRAVEL<br/>JOURNAL<br/><span><Flower2 size={18}/></span></div><div><p className="eyebrow">OUR KYOTO STORY</p><h2>京都，慢一點也沒關係。</h2><p>把日常留在身後，把喜歡的風景帶回來。</p></div><span className="diary-flower"><Flower2 size={30}/></span></div><div className="diary-list">{diaries.map((diary,i)=><article className="diary-entry" key={diary.id}><div className={`diary-entry-art diary-art-${i%3}`}>{[<Leaf key="l" size={26}/>,<Sunset key="s" size={26}/>,<Sprout key="p" size={26}/>][i%3]}</div><div className="diary-entry-copy"><span>{diary.day}</span><h3>{diary.title}</h3>{diary.photo && <Image className="diary-photo" width={800} height={600} unoptimized src={diary.photo} alt={`${diary.title} 照片`} loading="lazy"/>}<p>{diary.body}</p><div className="diary-entry-foot"><span>{diary.day}</span></div></div></article>)}</div></>; }
 
 // 聊天共用：錄音、附件、反應、回覆、捲到底
 const CHAT_REACTIONS = ["❤️", "👍", "😂", "😮", "🎉"];
@@ -3743,22 +3800,31 @@ function CloudAlbumPage({ trip, cloudTrips, onSelectTrip, photos, loading, error
   const [viewer, setViewer] = useState<CloudPhoto | null>(null);
   const [captionText, setCaptionText] = useState("");
   const nameOf = (userId: string) => userId === currentUserId ? "你" : members.find(m => m.user_id === userId)?.display_name || "旅伴";
-  const timeOf = (photo: CloudPhoto) => new Date(photo.taken_at || photo.created_at)
-    .toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  const timeOf = (photo: CloudPhoto) => formatPhotoDateTime(photo.taken_at || photo.created_at);
+  const dayGroups = photos.reduce<Array<{ day: string; items: CloudPhoto[] }>>((groups, photo) => {
+    const day = timeOf(photo).slice(0, 10) || "日期未記錄";
+    const group = groups.find(g => g.day === day);
+    if (group) group.items.push(photo); else groups.push({ day, items: [photo] });
+    return groups;
+  }, []);
   return <>
     <PageHeading eyebrow="LITTLE MOMENTS · CLOUD" title="旅行相簿" description={tripStatus(trip).key === "ended" ? "這趟旅行已結束，仍可補傳照片，回顧回放會自動更新。" : "雲端共有相簿：旅伴上傳的照片大家都看得到，回顧時間軸也會用到。"}
       action={<label className="btn primary upload-btn"><ImagePlus size={17} /> {saving ? "上傳中…" : "上傳照片"}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={saving} onChange={e => { onUpload(e.target.files); e.target.value = ""; }} /></label>} />
     <CompressionPicker compact/><CloudTripBar trip={trip} cloudTrips={cloudTrips} onSelectTrip={onSelectTrip} note="共有相簿 · 只有旅行成員看得到" />
     {loading ? <p className="trip-load-message" role="status">正在讀取雲端相簿…</p>
       : error ? <p className="auth-feedback error" role="alert">{error}</p>
-      : photos.length ? <div className="photo-grid">{photos.map(photo => <div className="photo-tile uploaded cloud-photo-tile" key={photo.id} role="button" tabIndex={0} aria-label={`放大照片 ${photo.caption || ""}`}
-          onClick={() => { setViewer(photo); setCaptionText(photo.caption || ""); }}
-          onKeyDown={e => { if (e.key === "Enter") { setViewer(photo); setCaptionText(photo.caption || ""); } }}
-          style={photo.signedUrl ? { backgroundImage: `url("${photo.signedUrl}")` } : undefined}>
-          {!photo.signedUrl && <span className="cloud-photo-empty"><Camera size={22}/></span>}
-          <span className="photo-overlay">{nameOf(photo.uploaded_by)} · {timeOf(photo)}{photo.caption ? ` · ${photo.caption}` : ""}</span>
-          {photo.uploaded_by === currentUserId && <span className="cloud-photo-delete" onClick={e => e.stopPropagation()}><DeleteButton label="照片" saving={saving} onDelete={() => onDelete(photo)} /></span>}
-        </div>)}</div>
+      : photos.length ? <>{dayGroups.map(group => <section className="album-day" key={group.day} aria-label={`${group.day} 的照片`}>
+          <h3 className="album-day-title"><CalendarDays size={16}/> {group.day}<span>{group.items.length} 張</span></h3>
+          <div className="photo-masonry">{group.items.map(photo => <figure className="photo-tile uploaded cloud-photo-tile" key={photo.id} role="button" tabIndex={0} aria-label={`放大照片 ${photo.caption || ""}，${timeOf(photo)}`}
+            onClick={() => { setViewer(photo); setCaptionText(photo.caption || ""); }}
+            onKeyDown={e => { if (e.key === "Enter") { setViewer(photo); setCaptionText(photo.caption || ""); } }}>
+            <span className="photo-frame">
+              {photo.signedUrl ? <Image width={800} height={600} unoptimized loading="lazy" src={photo.signedUrl} alt={photo.caption || "旅行照片"}/> : <span className="cloud-photo-empty"><Camera size={22}/></span>}
+              {photo.uploaded_by === currentUserId && <span className="cloud-photo-delete" onClick={e => e.stopPropagation()}><DeleteButton label="照片" saving={saving} onDelete={() => onDelete(photo)} /></span>}
+            </span>
+            <figcaption className="photo-meta"><time dateTime={photo.taken_at || photo.created_at}>{timeOf(photo)}</time><span>{nameOf(photo.uploaded_by)}{photo.caption ? ` · ${photo.caption}` : ""}</span></figcaption>
+          </figure>)}</div>
+        </section>)}</>
       : <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-photo.webp" alt="拿著相機的綠色圖釘" width={800} height={800} loading="lazy" sizes="180px"/><b>共有相簿還是空的</b><span>上傳第一張照片，旅伴馬上看得到。</span></div>}
     {viewer && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setViewer(null); }}>
       <div className="modal-card photo-viewer" role="dialog" aria-modal="true" aria-label="照片大圖">
@@ -3853,9 +3919,8 @@ function NearbyPlaces() {
       </a>)}</div>}
   </section>;
 }
-const POST_CATEGORIES = ["景點", "美食", "咖啡與甜點", "住宿", "交通"];
 function PostForm({ onPost, initial }: { onPost: (e: FormEvent<HTMLFormElement>) => void;
-  initial?: { place: string; description: string; category?: string; address?: string; region?: string; latitude?: number | null; longitude?: number | null; images?: string[] } | null }) {
+  initial?: { place: string; description: string; category?: string; categories?: string[]; address?: string; region?: string; latitude?: number | null; longitude?: number | null; images?: string[] } | null }) {
   const [previews, setPreviews] = useState<string[]>([]);
   const [placeName, setPlaceName] = useState(initial?.place ?? "");
   useEffect(() => () => previews.forEach(url => URL.revokeObjectURL(url)), [previews]);
@@ -3866,10 +3931,16 @@ function PostForm({ onPost, initial }: { onPost: (e: FormEvent<HTMLFormElement>)
         onPick={name => { if (!placeName.trim()) setPlaceName(name.slice(0, 160)); }}/>
     </label>
     <label>景點名稱<input name="place" required maxLength={160} value={placeName} onChange={e => setPlaceName(e.target.value)} placeholder="例如：台東・多良車站"/></label>
-    <div className="form-row">
-      <label>分類<select name="category" defaultValue={initial?.category || "景點"}>{POST_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></label>
-      <label>地區<select name="region" defaultValue={initial?.region || ""}><option value="">依地址自動判斷</option>{REGIONS.slice(1).map(r => <option key={r}>{r}</option>)}</select></label>
-    </div>
+    <fieldset className="category-picker">
+      <legend>分類（可複選，至少選一個）</legend>
+      <div className="category-options">{POST_CATEGORIES.map(c =>
+        <label key={c} className="category-option">
+          <input type="checkbox" name="categories" value={c}
+            defaultChecked={normalizeCategories(initial?.categories, initial?.category).includes(c)}/>
+          <span>{c}</span>
+        </label>)}</div>
+    </fieldset>
+    <label>地區<select name="region" defaultValue={initial?.region || ""}><option value="">依地址自動判斷</option>{REGIONS.slice(1).map(r => <option key={r}>{r}</option>)}</select></label>
     <label>分享一下這裡<textarea name="description" required rows={4} maxLength={4000} defaultValue={initial?.description ?? ""} placeholder="推薦什麼、什麼時候去最棒？"/></label>
     {initial?.images?.length ? <p className="muted">目前有 {initial.images.length} 張照片；不選新照片就保留，選了會整組換掉。</p> : null}
     <label className="btn secondary post-image-picker"><ImagePlus size={16}/> {initial ? "換照片" : "加照片"}（最多 6 張，15MB 內自動壓縮）
@@ -3883,10 +3954,10 @@ function PostForm({ onPost, initial }: { onPost: (e: FormEvent<HTMLFormElement>)
   </form>;
 }
 type DetailPost = { key: string; cloudId?: string; demoId?: number; place: string; description: string; address?: string;
-  latitude?: number | null; longitude?: number | null; category?: string; region?: string; images: string[];
+  latitude?: number | null; longitude?: number | null; category?: string; categories?: string[]; region?: string; images: string[];
   author: string; authorId?: string; authorAvatar?: string | null; date?: string; mine: boolean };
 
-// 社群卡片文字：超過兩行才折疊，點「......顯示更多」展開／收合（不觸發卡片詳情）
+// 社群卡片文字：超過兩行才折疊，「......顯示更多」接在第二行行尾不佔第三行；兩行內不變。
 function ExpandablePostText({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
@@ -3906,9 +3977,10 @@ function ExpandablePostText({ text }: { text: string }) {
   }, [text, expanded]);
   return <div className="post-text-wrap">
     <p ref={ref} className={`post-text${expanded ? " expanded" : ""}`}>{text}</p>
-    {overflowing && <button type="button" className="post-text-toggle" aria-expanded={expanded}
-      onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}>
-      {expanded ? "收合" : "......顯示更多"}</button>}
+    {overflowing && !expanded && <button type="button" className="post-text-toggle post-text-more" aria-expanded={false}
+      onClick={e => { e.stopPropagation(); setExpanded(true); }}>......顯示更多</button>}
+    {overflowing && expanded && <button type="button" className="post-text-toggle" aria-expanded={true}
+      onClick={e => { e.stopPropagation(); setExpanded(false); }}>收合</button>}
   </div>;
 }
 function PostAddressLink({ place, address, latitude, longitude }: { place: string; address?: string; latitude?: number | null; longitude?: number | null }) {
@@ -3928,7 +4000,7 @@ function FavoriteSpotRow({ spot, actionLabel, onAction, onRemove, saving }: {
       : <span className="favorite-thumb favorite-thumb-empty" aria-hidden="true"><Landmark size={20}/></span>}
     <div className="favorite-copy">
       <b><Star size={14} fill="currentColor"/> {spot.name}</b>
-      <span>{[spot.category, spot.region].filter(Boolean).join(" · ")}</span>
+      <span>{[(spot.categories?.length ? spot.categories.join("、") : spot.category), spot.region].filter(Boolean).join(" · ")}</span>
       <PostAddressLink place={spot.name} address={spot.address} latitude={spot.latitude} longitude={spot.longitude}/>
     </div>
     <div className="favorite-actions">
@@ -3950,6 +4022,12 @@ function FavoritePicker({ favorites, saving, onPick, onRemove }: {
           <span>到「碰碰小社群」看到喜歡的景點，點右上角星星收藏，之後排行程就能直接選取。</span>
           <Link className="btn primary" href="/community">去社群看看</Link></div>}
   </>;
+}
+function PostCategoryTags({ categories, max = 3 }: { categories?: string[]; max?: number }) {
+  const list = categories?.length ? categories : ["景點"];
+  return <span className="post-tags">{list.slice(0, max).map(c =>
+    <span className="post-tag" key={c}><Star size={12}/>{c}</span>)}
+    {list.length > max && <span className="post-tag">+{list.length - max}</span>}</span>;
 }
 function CommunityPage({ posts, cloudPosts, favoriteKeys, favoriteCount, signedIn, supabaseConfigured: configured, onAdd, onLike, onToggleFavorite, currentUserId, deletingPost, onDeletePost, onDeleteDemoPost, onEditPost, onEditDemoPost, onApplySharedTemplate, toast }: {
   posts: Post[]; cloudPosts: { items: CloudPost[]; loading: boolean; error: string; loaded: boolean };
@@ -4122,7 +4200,7 @@ function CommunityPage({ posts, cloudPosts, favoriteKeys, favoriteCount, signedI
   const cloudDetail = (post: CloudPost): DetailPost => ({
     key: post.id, cloudId: post.id, place: post.place_name, description: post.description,
     address: post.address, latitude: post.latitude, longitude: post.longitude,
-    category: post.category || "景點", region: regionOf(post.address, post.region),
+    category: postCategories(post)[0], categories: postCategories(post), region: regionOf(post.address, post.region),
     images: (post.image_urls?.length ? post.image_urls : post.image_url ? [post.image_url] : []).filter(u => safeImageUrl(u)),
     author: post.author_name || "旅伴", authorId: post.author_id, authorAvatar: post.author_avatar_url,
     date: new Date(post.created_at).toLocaleDateString("zh-TW"),
@@ -4130,18 +4208,18 @@ function CommunityPage({ posts, cloudPosts, favoriteKeys, favoriteCount, signedI
   });
   const demoDetail = (post: Post): DetailPost => ({
     key: `demo-${post.id}`, demoId: post.id, place: post.place, description: post.description, address: post.address,
-    latitude: post.latitude, longitude: post.longitude, category: post.category || "景點", region: regionOf(post.address, post.region),
+    latitude: post.latitude, longitude: post.longitude, category: postCategories(post)[0], categories: postCategories(post), region: regionOf(post.address, post.region),
     images: post.images ?? [], author: post.author, mine: post.author === "你",
   });
   const q = query.trim().toLowerCase();
-  const matches = (place: string, desc: string, address: string, category: string, reg: string, key?: string) =>
-    (filter === "為你推薦" || category === filter || (filter === "我的收藏" && Boolean(key && favoriteKeys.has(key)))) &&
+  const matches = (place: string, desc: string, address: string, categories: string[], reg: string, key?: string) =>
+    (filter === "為你推薦" || categories.includes(filter) || (filter === "我的收藏" && Boolean(key && favoriteKeys.has(key)))) &&
     (region === "全部地區" || reg === region) &&
-    (!q || `${place} ${desc} ${address} ${category} ${reg}`.toLowerCase().includes(q));
+    (!q || `${place} ${desc} ${address} ${categories.join(" ")} ${reg}`.toLowerCase().includes(q));
   const visibleCloud = [...cloudPosts.items]
-    .filter(post => !hiddenIds.includes(post.id) && matches(post.place_name, post.description, post.address, post.category || "景點", regionOf(post.address, post.region), post.id))
+    .filter(post => !hiddenIds.includes(post.id) && matches(post.place_name, post.description, post.address, postCategories(post), regionOf(post.address, post.region), post.id))
     .sort((a, b) => sortNew ? b.created_at.localeCompare(a.created_at) : a.created_at.localeCompare(b.created_at));
-  const visibleDemo = posts.filter(post => !hiddenIds.includes(`demo-${post.id}`) && matches(post.place, post.description, post.address ?? "", post.category || "景點", regionOf(post.address, post.region), `demo-${post.id}`));
+  const visibleDemo = posts.filter(post => !hiddenIds.includes(`demo-${post.id}`) && matches(post.place, post.description, post.address ?? "", postCategories(post), regionOf(post.address, post.region), `demo-${post.id}`));
 
   return <><PageHeading eyebrow="GOOD PLACES, GOOD PEOPLE" title="碰碰小社群" description="分享喜歡的角落，讓下一趟旅行多一點靈感。" action={<Button onClick={onAdd}><Plus size={17}/> {signedIn ? "分享景點" : "登入後分享"}</Button>}/>
   <div className="community-hero"><div><span className="community-tag"><Sparkles size={14}/> TRAVEL INSPIRATION</span><h2>每個好地方，都值得<br/>跟朋友分享。<span><Flower2 size={26}/></span></h2><p>來自旅伴們的私房景點與旅行靈感</p></div><div className="community-hero-art"><Image className="illus illus-wide" src="/illustrations/community-hero.webp" alt="三個圖釘朋友聚在一起分享旅行" width={1200} height={675} loading="lazy" sizes="(max-width: 760px) 90vw, 460px"/></div></div>
@@ -4191,9 +4269,9 @@ function CommunityPage({ posts, cloudPosts, favoriteKeys, favoriteCount, signedI
         return <article className="post-card post-card-clickable" key={post.id} onClick={() => setDetail(detailPost)}>
           <div className="post-art" style={detailPost.images[0] ? { backgroundImage: `url("${detailPost.images[0]}")`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
             {!detailPost.images[0] && <div className="post-art-emoji"><Landmark size={40}/></div>}
-            <span className="post-tag"><Star size={12}/>{detailPost.category}</span>
+            <PostCategoryTags categories={detailPost.categories}/>
             {detailPost.images.length > 1 && <span className="post-image-count"><ImageIcon size={12}/> {detailPost.images.length}</span>}
-            <button className={`post-save${favorite ? " saved" : ""}`} onClick={e => { e.stopPropagation(); onToggleFavorite({ key: post.id, cloudPostId: post.id, name: post.place_name, description: post.description || "", address: post.address || "", category: detailPost.category ?? "景點", region: detailPost.region ?? "", latitude: post.latitude ?? null, longitude: post.longitude ?? null, image: detailPost.images[0] ?? null }); }} aria-label={favorite ? "取消收藏景點" : "收藏景點"} aria-pressed={favorite} title={favorite ? "已收藏，點一下取消" : "收藏到我的收藏"}><Star size={18} fill={favorite ? "currentColor" : "none"}/></button>
+            <button className={`post-save${favorite ? " saved" : ""}`} onClick={e => { e.stopPropagation(); onToggleFavorite({ key: post.id, cloudPostId: post.id, name: post.place_name, description: post.description || "", address: post.address || "", category: (detailPost.categories ?? ["景點"]).join("、"), categories: detailPost.categories, region: detailPost.region ?? "", latitude: post.latitude ?? null, longitude: post.longitude ?? null, image: detailPost.images[0] ?? null }); }} aria-label={favorite ? "取消收藏景點" : "收藏景點"} aria-pressed={favorite} title={favorite ? "已收藏，點一下取消" : "收藏到我的收藏"}><Star size={18} fill={favorite ? "currentColor" : "none"}/></button>
           </div>
           <div className="post-content">
             <div className="post-place"><MapPin size={14}/>{post.place_name}</div>
@@ -4212,9 +4290,9 @@ function CommunityPage({ posts, cloudPosts, favoriteKeys, favoriteCount, signedI
       return <article className="post-card post-card-clickable" key={post.id} onClick={() => setDetail(detailPost)}>
         <div className="post-art" style={detailPost.images[0] ? { backgroundImage: `url("${detailPost.images[0]}")`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
           {!detailPost.images[0] && <div className="post-art-emoji"><Landmark size={40}/></div>}
-          <span className="post-tag"><Star size={12}/>{post.rating}</span>
+          <PostCategoryTags categories={detailPost.categories}/>
           {detailPost.images.length > 1 && <span className="post-image-count"><ImageIcon size={12}/> {detailPost.images.length}</span>}
-          <button className={`post-save${favoriteKeys.has(`demo-${post.id}`) ? " saved" : ""}`} onClick={e => { e.stopPropagation(); onLike(post.id); onToggleFavorite({ key: `demo-${post.id}`, name: post.place, description: post.description, address: post.address ?? "", category: detailPost.category ?? "景點", region: detailPost.region ?? "", latitude: post.latitude ?? null, longitude: post.longitude ?? null, image: detailPost.images[0] ?? null }); }} aria-label={favoriteKeys.has(`demo-${post.id}`) ? "取消收藏景點" : "收藏景點"} aria-pressed={favoriteKeys.has(`demo-${post.id}`)} title="收藏到我的收藏"><Star size={18} fill={favoriteKeys.has(`demo-${post.id}`) ? "currentColor" : "none"}/></button>
+          <button className={`post-save${favoriteKeys.has(`demo-${post.id}`) ? " saved" : ""}`} onClick={e => { e.stopPropagation(); onLike(post.id); onToggleFavorite({ key: `demo-${post.id}`, name: post.place, description: post.description, address: post.address ?? "", category: (detailPost.categories ?? ["景點"]).join("、"), categories: detailPost.categories, region: detailPost.region ?? "", latitude: post.latitude ?? null, longitude: post.longitude ?? null, image: detailPost.images[0] ?? null }); }} aria-label={favoriteKeys.has(`demo-${post.id}`) ? "取消收藏景點" : "收藏景點"} aria-pressed={favoriteKeys.has(`demo-${post.id}`)} title="收藏到我的收藏"><Star size={18} fill={favoriteKeys.has(`demo-${post.id}`) ? "currentColor" : "none"}/></button>
         </div>
         <div className="post-content"><div className="post-place"><MapPin size={14}/>{post.place}</div><ExpandablePostText text={post.description}/>
           <PostAddressLink place={post.place} address={post.address} latitude={post.latitude} longitude={post.longitude}/>
@@ -4227,7 +4305,7 @@ function CommunityPage({ posts, cloudPosts, favoriteKeys, favoriteCount, signedI
   {detail && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setDetail(null); }}>
     <div className="modal-card post-detail" role="dialog" aria-modal="true" aria-label={`${detail.place} 貼文詳情`}>
       <button className="modal-close" onClick={() => setDetail(null)} aria-label="關閉"><X size={19}/></button>
-      <span className="post-tag"><Star size={12}/>{detail.category}</span>
+      <PostCategoryTags categories={detail.categories} max={6}/>
       <h2>{detail.place}</h2>
       <p className="muted">{detail.author} 分享{detail.date ? ` · ${detail.date}` : ""}</p>
       {detail.images.length > 0 && <div className={`post-detail-images count-${Math.min(detail.images.length, 4)}`}>
@@ -4247,7 +4325,7 @@ function CommunityPage({ posts, cloudPosts, favoriteKeys, favoriteCount, signedI
         {!detail.mine && detail.authorId && <button type="button" className="btn secondary" onClick={() => void toggleFollow(detail.authorId)}><UserPlus size={15}/> {followingIds.includes(detail.authorId) ? "已追蹤作者" : "追蹤作者"}</button>}
         {!detail.mine && <button type="button" className="btn secondary" onClick={() => void hidePost(detail)}><EyeOff size={15}/> 屏蔽這篇</button>}
         {!detail.mine && detail.cloudId && <button type="button" className="btn secondary" onClick={() => setShowReport(v => !v)}><Flag size={15}/> 檢舉</button>}
-        <button type="button" className={`btn secondary${favoriteKeys.has(detail.cloudId ?? detail.key) ? " favorite-on" : ""}`} aria-pressed={favoriteKeys.has(detail.cloudId ?? detail.key)} onClick={() => onToggleFavorite({ key: detail.cloudId ?? detail.key, cloudPostId: detail.cloudId, name: detail.place, description: detail.description, address: detail.address ?? "", category: detail.category ?? "景點", region: detail.region ?? "", latitude: detail.latitude ?? null, longitude: detail.longitude ?? null, image: detail.images[0] ?? null })}><Star size={15} fill={favoriteKeys.has(detail.cloudId ?? detail.key) ? "currentColor" : "none"}/> {favoriteKeys.has(detail.cloudId ?? detail.key) ? "已收藏" : "收藏景點"}</button>
+        <button type="button" className={`btn secondary${favoriteKeys.has(detail.cloudId ?? detail.key) ? " favorite-on" : ""}`} aria-pressed={favoriteKeys.has(detail.cloudId ?? detail.key)} onClick={() => onToggleFavorite({ key: detail.cloudId ?? detail.key, cloudPostId: detail.cloudId, name: detail.place, description: detail.description, address: detail.address ?? "", category: (detail.categories ?? ["景點"]).join("、"), categories: detail.categories, region: detail.region ?? "", latitude: detail.latitude ?? null, longitude: detail.longitude ?? null, image: detail.images[0] ?? null })}><Star size={15} fill={favoriteKeys.has(detail.cloudId ?? detail.key) ? "currentColor" : "none"}/> {favoriteKeys.has(detail.cloudId ?? detail.key) ? "已收藏" : "收藏景點"}</button>
         <button type="button" className="btn secondary" onClick={() => void sharePost(detail)}><Share2 size={15}/> 分享</button>
         <a className="btn secondary" href={mapsUrl(detail.place, detail.address ?? "", detail.latitude, detail.longitude)} target="_blank" rel="noopener noreferrer"><Navigation size={15}/> 地圖導航</a>
       </div>
