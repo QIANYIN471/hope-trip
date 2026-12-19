@@ -487,3 +487,59 @@ input:focus,textarea:focus,select:focus{box-shadow:var(--ring)}
 .recap-stat span{display:inline-flex;align-items:center;gap:5px}
 @media (max-width:640px){.itinerary-map{height:280px}}
 @media (prefers-reduced-motion:reduce){.itinerary-map-pin{transition:none}}
+
+/* 好碰遊插圖：統一顯示尺寸（圖檔已去背裁白並置入統一畫布，這裡再固定容器，避免一大一小） */
+.illus{object-fit:contain;display:block}
+.illus-wide{width:100%;height:100%}
+.welcome-art{width:min(520px,52%);display:grid;place-items:center}
+.welcome-art .illus-wide{aspect-ratio:16/9;max-height:240px}
+.community-hero-art{width:min(480px,48%);display:grid;place-items:center}
+.community-hero-art .illus-wide{aspect-ratio:16/9;max-height:220px}
+.recap-hero{position:relative;overflow:hidden}
+.recap-illus{position:absolute;right:18px;bottom:0;width:min(380px,42%);aspect-ratio:16/9;pointer-events:none}
+.auth-art{display:grid;place-items:center}
+.illus-auth{width:190px;height:190px;aspect-ratio:1}
+.illus-empty{width:180px;height:180px;aspect-ratio:1;margin:0 auto}
+.loading-screen::before{background-image:url("/illustrations/loading.webp");width:150px;height:150px;background-size:contain;background-position:center;background-repeat:no-repeat;border-radius:0}
+@media (max-width:760px){
+  .welcome-art{width:100%}
+  .welcome-art .illus-wide{max-height:190px}
+  .community-hero-art{width:100%}
+  .community-hero-art .illus-wide{max-height:180px}
+  .recap-illus{width:46%;right:6px;opacity:.95}
+  .illus-auth{width:160px;height:160px}
+  .illus-empty{width:150px;height:150px}
+}
+.compression-picker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#77847a;margin:10px 0}
+.compression-picker select{border:1px solid #e3e0d2;border-radius:10px;padding:6px 8px;background:#fff;color:var(--forest);font-size:12px}
+.compression-picker small{flex-basis:100%;color:#9aa39a}
+.compression-picker.compact{margin:4px 0}
+.post-card-clickable{cursor:pointer}
+.post-image-count{position:absolute;right:10px;bottom:10px;background:rgba(43,56,48,.72);color:#fff;border-radius:999px;padding:2px 8px;font-size:11px;display:inline-flex;gap:4px;align-items:center}
+.post-art{position:relative}
+.post-reactions{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.post-reaction{display:inline-flex;align-items:center;gap:4px;border:1px solid #e7e3d5;background:#fff;border-radius:999px;padding:3px 9px;font-size:12px}
+.post-detail{max-height:88vh;overflow:auto}
+.post-detail-images{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.post-detail-images.count-1{grid-template-columns:1fr}
+.post-detail-images img{width:100%;height:100%;max-height:320px;object-fit:cover;border-radius:14px;display:block}
+.post-location-thumb{display:block;margin:10px 0}
+.post-detail-actions{display:flex;gap:8px;margin:10px 0}
+.post-comments{margin-top:16px;border-top:1px solid #eeece4;padding-top:12px}
+.post-comment{display:flex;gap:10px;align-items:flex-start;margin:10px 0}
+.post-comment p{margin:2px 0}
+.post-comment-form{display:flex;gap:8px;margin-top:12px}
+.post-comment-form input{flex:1;border:1px solid #e3e0d2;border-radius:12px;padding:9px 12px}
+.post-image-previews{display:flex;gap:8px;flex-wrap:wrap}
+.post-image-previews span{width:72px;height:72px;border-radius:12px;background-size:cover;background-position:center}
+.profile-panel{background:#f7f5ed;border:1px solid #efebdf;border-radius:14px;padding:12px 16px;margin:8px 0;font-size:13px;color:#5c6b5f}
+.profile-panel ol{margin:0;padding-left:20px}
+.memory-row{text-decoration:none;color:inherit}
+.trip-status-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0}
+
+/* 聊天已讀狀態＋未讀紅點 */
+.nav-unread{margin-left:auto;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#e0654f;color:#fff;font-size:10px;font-weight:800;display:inline-grid;place-items:center;line-height:1;box-shadow:0 2px 6px rgba(224,101,79,.35)}
+.chat-read-receipt{display:flex;align-items:center;gap:5px;margin:2px 6px 0;color:#8aa08d;font-size:10px;line-height:1}
+.chat-read-avatars{display:inline-flex;align-items:center}
+.chat-read-avatar{width:16px;height:16px;border-radius:50%;display:inline-grid;place-items:center;background:#eef4e6;border:1.5px solid #fff;font-size:9px;margin-left:-4px;box-shadow:0 1px 3px rgba(65,82,70,.18)}
+.chat-read-avatar:first-child{margin-left:0}

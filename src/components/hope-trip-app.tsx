@@ -3,23 +3,23 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   Album, ArrowLeft, ArrowRight, BedDouble, Bell, BookOpen, Bus, Calculator, CalendarDays, CalendarRange, Camera,
   Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Cloud, Compass, Flower2, Hand, Heart,
-  CircleAlert, Home, ImageIcon, ImagePlus, Landmark, Laugh, Leaf, LogOut, Luggage, Mail, MapPin, Menu, MessageCircle, Mic, MoreHorizontal, Navigation, PartyPopper, Plus, Receipt, Reply, ShoppingBag, Snowflake, Square, ThumbsUp,
+  CircleAlert, Home, ImageIcon, ImagePlus, Landmark, Laugh, Leaf, LogOut, Mail, MapPin, Menu, MessageCircle, Mic, MoreHorizontal, Navigation, PartyPopper, Plus, Receipt, Reply, ShoppingBag, Square, ThumbsUp,
   Pencil, Search, Send, Settings, Smile, Sprout, Sunset, Ticket, Trash2, UtensilsCrossed, Volume2, VolumeX, Share2, Sparkles, Star, Sun, Users, Wallet, X,
 } from "lucide-react";
 import { ItineraryMap, LocationThumb, type MapSpot } from "@/components/trip-map";
 
-type Trip = { id: string | number; name: string; place: string; dates: string; start: string; end: string; people: number; tone: string; emoji: string; description: string; source?: "demo" | "supabase"; isTemplate?: boolean; templateId?: number; budgetEstimate?: number; cover?: string; coverUrl?: string };
+type Trip = { id: string | number; name: string; place: string; dates: string; start: string; end: string; people: number; tone: string; emoji: string; description: string; source?: "demo" | "supabase"; isTemplate?: boolean; templateId?: number; budgetEstimate?: number; cover?: string; coverUrl?: string; status?: "planned" | "ongoing" | "ended" };
 type Expense = { id: number; title: string; amount: number; category: string; payer: string; date: string };
 type Diary = { id: number; title: string; day: string; body: string };
-type Post = { id: number; place: string; author: string; description: string; emoji: string; liked: boolean; rating: string };
+type Post = { id: number; place: string; author: string; description: string; emoji: string; liked: boolean; rating: string; category?: string; address?: string; latitude?: number | null; longitude?: number | null; images?: string[] };
 type Message = { id: number; author: string; text: string; time: string; mine?: boolean; kind?: "text" | "image" | "audio" | "location"; image?: string; images?: string[]; audio?: string; audioSeconds?: number; latitude?: number; longitude?: number; replyTo?: number; reactions?: string[]; edited?: boolean };
 type Plan = { id: number; tripId?: number; day: number; time: string; name: string; place: string; note: string; emoji: string; latitude?: number | null; longitude?: number | null };
-type TripMember = { user_id: string; role: "owner" | "member"; joined_at: string; display_name: string; avatar_url: string | null };
+type TripMember = { user_id: string; role: "owner" | "member"; joined_at: string; display_name: string; avatar_url: string | null; last_read_at?: string | null; last_read_message_id?: string | null };
 type MyTripInvitation = { invitation_id: string; trip_id: string; trip_name: string; destination: string; owner_name: string; created_at: string; expires_at: string | null };
 type OwnerTripInvitation = { invitation_id: string; invitee_email: string; invitee_name: string; created_at: string; expires_at: string | null };
 // 階段1 雲端資料型別（對應 itinerary_items / expenses / expense_shares / diary_entries）
@@ -31,12 +31,24 @@ type CloudDiary = { id: string; trip_id: string; entry_date: string; title: stri
 type CloudMessage = { id: string; trip_id: string; sender_id: string; content: string; created_at: string; type?: string; attachment_path?: string | null; attachment_paths?: string[] | null; latitude?: number | null; longitude?: number | null; audio_seconds?: number | null; reply_to?: string | null; edited_at?: string | null; signedUrl?: string; signedUrls?: string[] };
 type CloudReaction = { message_id: string; user_id: string; emoji: string };
 type CloudPhoto = { id: string; trip_id: string; uploaded_by: string; storage_path: string; caption: string; taken_at: string | null; created_at: string; signedUrl?: string };
-type CloudPost = { id: string; author_id?: string; place_name: string; description: string; address: string; image_url: string | null; created_at: string; author_name?: string; author_avatar_url?: string | null };
+type CloudPost = { id: string; author_id?: string; place_name: string; description: string; address: string; image_url: string | null; image_urls?: string[] | null; latitude?: number | null; longitude?: number | null; category?: string | null; created_at: string; author_name?: string; author_avatar_url?: string | null };
+type PostReaction = { post_id: string; user_id: string; emoji: string };
+type PostComment = { id: string; post_id: string; author_id: string; content: string; created_at: string; author_name?: string; author_avatar_url?: string | null };
 type CloudList<T> = { tripId: string | null; items: T[]; loading: boolean; error: string };
 const emptyCloudList = <T,>(): CloudList<T> => ({ tripId: null, items: [], loading: false, error: "" });
 const EXPENSE_CATEGORIES: Record<string, string> = { food: "餐飲", transport: "交通", lodging: "住宿", tickets: "門票", shopping: "購物", other: "其他" };
 const MAX_EXPENSE_TWD = 10000000; // 與階段0 migration 的金額上限一致
 function todayLocal() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function tripStatus(trip: Trip): { label: string; cls: string; key: "planned" | "ongoing" | "ended" } {
+  if (trip.status === "ended") return { label: "已結束", cls: "planning", key: "ended" };
+  if (trip.status === "ongoing") return { label: "進行中", cls: "soon", key: "ongoing" };
+  if (trip.status === "planned") return { label: "未開始", cls: "planning", key: "planned" };
+  const today = todayLocal();
+  if (trip.end && trip.end < today) return { label: "已結束", cls: "planning", key: "ended" };
+  if (trip.start && trip.start > today) return { label: "未開始", cls: "planning", key: "planned" };
+  if (trip.start && trip.end) return { label: "進行中", cls: "soon", key: "ongoing" };
+  return { label: "未開始", cls: "planning", key: "planned" };
+}
 function dateLabel(value: string) { return value.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$1/$2/$3"); }
 function shortDate(value: string) { const m = value.match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? `${Number(m[1])}/${Number(m[2])}` : value; }
 function timeLabel(value: string | null) { return value ? value.slice(0, 5) : "未定"; }
@@ -304,7 +316,7 @@ function TripStylePicker({ emoji, setEmoji, cover, setCover, previewName, previe
             }}/>
         </label>
       </div>
-      <p className="cover-upload-note">也可以上傳自己的背景圖（JPG／PNG／WebP／GIF，2MB 以內）。</p>
+      <p className="cover-upload-note">也可以上傳自己的背景圖（JPG／PNG／WebP／GIF，15MB 以內，會自動壓縮）。</p>
       {coverFileError && <p className="auth-feedback error" role="alert">{coverFileError}</p>}
     </fieldset>
     <input type="hidden" name="icon" value={emoji}/>
@@ -354,28 +366,74 @@ function safeCoverUrl(value: string | null | undefined) {
   return url && !url.includes('"') ? url : null;
 }
 
-// 頭像／旅行背景上傳共用：格式與大小檢查、縮圖（省流量與本機空間）
+// 所有圖片上傳共用：原始檔上限 15MB，上傳前在瀏覽器自動壓縮
+// （最長邊依用途縮小、品質調整，目標約 1MB；GIF 保留動畫不壓縮）。
 const UPLOAD_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const UPLOAD_IMAGE_MAX_BYTES = 15 * 1024 * 1024;
 function validateUploadImage(file: File): string {
   if (!UPLOAD_IMAGE_TYPES.includes(file.type)) return "只支援 JPG、PNG、WebP、GIF 圖片喔。";
-  if (file.size > 2 * 1024 * 1024) return "圖片太大了，請選 2MB 以內的圖片。";
+  if (file.size > UPLOAD_IMAGE_MAX_BYTES) return "這張圖超過 15MB 太大了，換一張小一點的試試（15MB 以內會自動幫你壓縮）。";
   return "";
 }
-async function downscaleImage(file: File, maxDim: number): Promise<Blob> {
+type CompressionMode = "original" | "balanced" | "saver";
+const COMPRESSION_KEY = "hope-trip-compression";
+function getCompressionMode(): CompressionMode {
+  try {
+    const value = localStorage.getItem(COMPRESSION_KEY);
+    return value === "original" || value === "saver" ? value : "balanced";
+  } catch { return "balanced"; }
+}
+function setCompressionMode(mode: CompressionMode) {
+  try { localStorage.setItem(COMPRESSION_KEY, mode); } catch { /* 忽略 */ }
+  window.dispatchEvent(new CustomEvent("hope-trip-compression", { detail: mode }));
+}
+async function downscaleImage(file: File, maxDim: number, force = false): Promise<Blob> {
   if (file.type === "image/gif") return file; // 保留動畫
+  const mode = force ? "balanced" : getCompressionMode();
+  if (mode === "original") return file; // 原圖不壓縮（15MB 上限內）
+  const targetBytes = mode === "saver" ? 300 * 1024 : 1024 * 1024;
+  if (mode === "saver") maxDim = Math.min(maxDim, 1280);
   try {
     const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-    if (scale >= 1 && file.size <= 600 * 1024) return file;
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return file;
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
-    return blob ?? file;
+    let scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    if (scale >= 1 && file.size <= targetBytes) return file;
+    const type = file.type === "image/png" || file.type === "image/webp" ? "image/webp" : "image/jpeg";
+    let best: Blob | null = null;
+    for (let round = 0; round < 4; round++) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.85, 0.75, 0.65, 0.55]) {
+        const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, type, quality));
+        if (blob && (!best || blob.size < best.size)) best = blob;
+        if (blob && blob.size <= targetBytes) return blob;
+      }
+      scale *= 0.8;
+    }
+    return best && best.size < file.size ? best : file;
   } catch { return file; }
+}
+function CompressionPicker({ compact = false }: { compact?: boolean }) {
+  const mode = useSyncExternalStore(
+    onStoreChange => {
+      window.addEventListener("hope-trip-compression", onStoreChange);
+      return () => window.removeEventListener("hope-trip-compression", onStoreChange);
+    },
+    getCompressionMode,
+    () => "balanced" as CompressionMode,
+  );
+  return <label className={compact ? "compression-picker compact" : "compression-picker"}>
+    <span>圖片壓縮</span>
+    <select aria-label="圖片壓縮方式" value={mode} onChange={e => setCompressionMode(e.target.value as CompressionMode)}>
+      <option value="original">原圖（不壓縮，最清楚）</option>
+      <option value="balanced">均衡（預設，約 1MB）</option>
+      <option value="saver">省流量（約 300KB）</option>
+    </select>
+    {!compact && <small>原圖最清楚但傳比較久；均衡適合大多數照片；省流量在山區或網路慢時更快。選擇會記在這台裝置。</small>}
+  </label>;
 }
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -392,7 +450,7 @@ function uploadExt(file: File, blob: Blob) {
   return "jpg";
 }
 async function uploadPublicImage(bucket: string, folder: string, file: File, maxDim: number): Promise<string> {
-  const blob = await downscaleImage(file, maxDim);
+  const blob = await downscaleImage(file, maxDim, true);
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${uploadExt(file, blob)}`;
   const supabase = createClient();
   const { error } = await supabase.storage.from(bucket).upload(path, blob, { contentType: blob.type || file.type, upsert: false });
@@ -499,6 +557,9 @@ export default function HopeTripApp() {
   const [authEmail, setAuthEmail] = useState("");
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   const [profileDisplayName, setProfileDisplayName] = useState("旅伴");
+  const [profileBio, setProfileBio] = useState("");
+  const [bioSaving, setBioSaving] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [cloudTrips, setCloudTrips] = useState<Trip[]>([]);
   const [cloudTripsLoading, setCloudTripsLoading] = useState(false);
@@ -553,6 +614,9 @@ export default function HopeTripApp() {
   const [stage2Saving, setStage2Saving] = useState(false);
   const [chatSending, setChatSending] = useState(false);
   const [cloudReactions, setCloudReactions] = useState<CloudReaction[]>([]);
+  const [unreadByTrip, setUnreadByTrip] = useState<Record<string, number>>({});
+  const markedReadRef = useRef<Record<string, string>>({});
+  const [chatVisibilityTick, setChatVisibilityTick] = useState(0);
 
   useEffect(() => {
     if (!supabaseConfigured) {
@@ -573,16 +637,18 @@ export default function HopeTripApp() {
         try {
           const demoName = localStorage.getItem("hope-trip-display-name")?.trim();
           if (demoName) setProfileDisplayName(demoName.slice(0, 60));
+          setProfileBio(localStorage.getItem("hope-trip-bio") || "");
         } catch { /* 忽略 */ }
         return;
       }
 
-      Promise.resolve(supabase.from("profiles").select("display_name, avatar_url").eq("id", userId).maybeSingle())
+      Promise.resolve(supabase.from("profiles").select("display_name, avatar_url, bio").eq("id", userId).maybeSingle()).catch(() => supabase.from("profiles").select("display_name, avatar_url").eq("id", userId).maybeSingle())
         .then(({ data }) => {
           if (!active || requestId !== profileRequest) return;
           const savedName = data?.display_name?.trim();
           setProfileDisplayName(savedName || fallbackName || "旅伴");
           setAvatarUrl(safeImageUrl(data?.avatar_url));
+          setProfileBio((data as { bio?: string } | null)?.bio || "");
         })
         .catch(() => {
           if (active && requestId === profileRequest) setProfileDisplayName(fallbackName || "旅伴");
@@ -611,6 +677,8 @@ export default function HopeTripApp() {
         setCloudMessages(emptyCloudList());
         setCloudPhotos(emptyCloudList());
         setFavoritePostIds([]);
+        setUnreadByTrip({});
+        markedReadRef.current = {};
         setCloudPosts({ items: [], loading: false, error: "", loaded: false });
       }
       setAuthUserId(nextUserId);
@@ -664,10 +732,10 @@ export default function HopeTripApp() {
       Promise.resolve((async () => {
         const base = "id, name, destination, description, start_date, end_date, created_at, trip_members(count)";
         const withStyle = await createClient().from("trips")
-          .select(`${base}, icon, cover_style, cover_url`)
+          .select(`${base}, icon, cover_style, cover_url, status`)
           .order("created_at", { ascending: false });
         // 還沒執行最新 migration 時 icon/cover_style 欄位不存在，退回舊欄位不擋讀取。
-        if (withStyle.error && /icon|cover_style|column|42703|PGRST204/i.test(withStyle.error.message)) {
+        if (withStyle.error && /icon|cover_style|status|column|42703|PGRST204/i.test(withStyle.error.message)) {
           return createClient().from("trips").select(base).order("created_at", { ascending: false }) as unknown as typeof withStyle;
         }
         return withStyle;
@@ -682,7 +750,7 @@ export default function HopeTripApp() {
         const rows = (data ?? []) as Array<{
           id: string; name: string; destination: string; description: string;
           start_date: string | null; end_date: string | null;
-          icon?: string | null; cover_style?: string | null; cover_url?: string | null;
+          icon?: string | null; cover_style?: string | null; cover_url?: string | null; status?: string | null;
           trip_members: Array<{ count: number }>;
         }>;
         setCloudTrips(rows.map((row, index) => {
@@ -701,6 +769,7 @@ export default function HopeTripApp() {
             emoji: row.icon || "🧳",
             cover: row.cover_style || undefined,
             coverUrl: safeImageUrl(row.cover_url) ?? undefined,
+            status: row.status === "ongoing" || row.status === "ended" || row.status === "planned" ? row.status : undefined,
             description: row.description || "一起出發，慢慢收集旅途回憶。",
             source: "supabase" as const,
           };
@@ -862,6 +931,7 @@ export default function HopeTripApp() {
     || starterTrips[0];
   const currentTripId = activeTrip.source === "supabase" ? String(activeTrip.id) : null;
   const cloudMode = Boolean(authUserId && currentTripId);
+  const unreadChatCount = Object.values(unreadByTrip).reduce((sum, count) => sum + count, 0);
   const tripRosterReady = Boolean(currentTripId && tripMembersTripId === currentTripId);
   const isTripOwner = tripRosterReady && tripMembers.some(member => member.role === "owner" && member.user_id === authUserId);
   const title = section === "trip" ? activeTrip.name : ({ home: "我的小旅行", trips: "我的旅行", itinerary: "每日行程", expenses: "一起記帳", album: "旅行相簿", diary: "旅行日記", chat: "旅伴聊天室", community: "碰碰小社群", templates: "範例旅行模板", recap: "旅行回顧", profile: "我的個人資料" } as Record<string, string>)[section] || "我的小旅行";
@@ -886,10 +956,20 @@ export default function HopeTripApp() {
       setTripMembersError("");
       setOwnerInvitationsError("");
       const supabase = createClient();
-      Promise.resolve(supabase.from("trip_members").select("user_id, role, joined_at").eq("trip_id", currentTripId).order("joined_at", { ascending: true }))
+      Promise.resolve((async () => {
+        const withRead = await supabase.from("trip_members")
+          .select("user_id, role, joined_at, last_read_at, last_read_message_id")
+          .eq("trip_id", currentTripId).order("joined_at", { ascending: true });
+        // 還沒執行已讀 migration 時退回舊欄位，聊天照常使用、只是不顯示已讀。
+        if (withRead.error && /last_read|column|42703|PGRST204/i.test(withRead.error.message)) {
+          return supabase.from("trip_members").select("user_id, role, joined_at")
+            .eq("trip_id", currentTripId).order("joined_at", { ascending: true }) as unknown as typeof withRead;
+        }
+        return withRead;
+      })())
       .then(async ({ data, error }) => {
         if (error) throw error;
-        const rows = (data ?? []) as Array<{ user_id: string; role: "owner" | "member"; joined_at: string }>;
+        const rows = (data ?? []) as Array<{ user_id: string; role: "owner" | "member"; joined_at: string; last_read_at?: string | null; last_read_message_id?: string | null }>;
         const memberIds = rows.map(row => row.user_id);
         const { data: profileRows, error: profileError } = memberIds.length
           ? await supabase.from("profiles").select("id, display_name, avatar_url").in("id", memberIds)
@@ -1283,7 +1363,7 @@ export default function HopeTripApp() {
     if (problem) { showToast(problem); return; }
     if (!authUserId) {
       try {
-        const dataUrl = await blobToDataUrl(await downscaleImage(file, 512));
+        const dataUrl = await blobToDataUrl(await downscaleImage(file, 512, true));
         setAvatar(dataUrl);
     showToast("頭像換好了（Demo 只存在這台裝置）");
       } catch { showToast("頭像讀取失敗，請換一張圖片再試。"); }
@@ -1340,6 +1420,25 @@ export default function HopeTripApp() {
     } catch (error) {
       showToast(friendlyCloudError(error, "改暱稱失敗，請稍後再試。"));
     } finally { setNameSaving(false); }
+  }
+
+  async function saveBio(rawBio: string) {
+    const bio = rawBio.trim().slice(0, 200);
+    if (!authUserId) {
+      setProfileBio(bio);
+      try { localStorage.setItem("hope-trip-bio", bio); } catch { /* 忽略 */ }
+      showToast("自我介紹換好了（Demo 只存在這台裝置）");
+      return;
+    }
+    setBioSaving(true);
+    try {
+      const { error } = await createClient().from("profiles").update({ bio }).eq("id", authUserId);
+      if (error) throw error;
+      setProfileBio(bio);
+      showToast("自我介紹換好了");
+    } catch (error) {
+      showToast(friendlyCloudError(error, "儲存自我介紹失敗，請先執行合併 SQL 再試。"));
+    } finally { setBioSaving(false); }
   }
 
   // 退出旅行（一般成員）／移除成員（管理者）：RLS 只准刪自己的成員列，
@@ -1456,7 +1555,7 @@ export default function HopeTripApp() {
     } else {
       let coverUrl: string | undefined = coverStyle === "custom:upload" ? trip.coverUrl : undefined;
       if (coverStyle === "custom:upload" && hasCoverFile) {
-        try { coverUrl = await blobToDataUrl(await downscaleImage(coverFile, 1200)); }
+        try { coverUrl = await blobToDataUrl(await downscaleImage(coverFile, 1200, true)); }
         catch { setStyleError("背景圖讀取失敗，請換一張圖片再試。"); return; }
       }
       setTrips(current => current.map(item => item.id === trip.id ? { ...updated, coverUrl } : item));
@@ -1640,10 +1739,16 @@ export default function HopeTripApp() {
     setPlans([...plans, { id: Date.now(), tripId: demoTripId, day: activeDay, time: String(d.get("time") || "10:00"), name, place: String(d.get("place") || "京都"), note: String(d.get("note") || ""), emoji: "📍", latitude: parseCoordinate(d.get("latitude"), -90, 90), longitude: parseCoordinate(d.get("longitude"), -180, 180) }]);
   setModal(""); showToast(`已加入 Day ${activeDay} 行程 `);
   }
-  function submitPost(e: FormEvent<HTMLFormElement>) {
+  async function submitPost(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const d = new FormData(e.currentTarget); const place = String(d.get("place") || "").trim(); const description = String(d.get("description") || "").trim();
     if (!place || !description) return;
-    setPosts([{ id: Date.now(), place, author: "你", description, emoji: "📍", liked: false, rating: "新分享" }, ...posts]); setModal(""); showToast("景點分享已發布");
+    const files = (d.getAll("post_images") as File[]).filter(file => file.size > 0 && !validateUploadImage(file)).slice(0, 6);
+    const images = await Promise.all(files.map(file => downscaleImage(file, 1920).then(blobToDataUrl).catch(() => "")));
+    setPosts([{ id: Date.now(), place, author: "你", description, emoji: "📍", liked: false, rating: "新分享",
+      category: String(d.get("category") || "景點"), address: String(d.get("address") || "").trim(),
+      latitude: parseCoordinate(d.get("latitude"), -90, 90), longitude: parseCoordinate(d.get("longitude"), -180, 180),
+      images: images.filter(Boolean) }, ...posts]);
+    setModal(""); showToast("景點分享已發布");
   }
   function sendMessage(e: FormEvent<HTMLFormElement>, replyTo?: number) { e.preventDefault(); if (!chatText.trim()) return; setMessages([...messages, { id: Date.now(), author: "你", text: chatText.trim(), time: new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" }), mine: true, kind: "text", replyTo }]); setChatText(""); }
   function demoChatTime() { return new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" }); }
@@ -1653,24 +1758,14 @@ export default function HopeTripApp() {
       setMessages(current => [...current, { id: Date.now(), author: "你", text: "", time: demoChatTime(), mine: true, kind, audio: url, audioSeconds, replyTo }]);
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-   if (typeof reader.result !=="string") { showToast("相片讀取失敗，請換一張再試"); return; }
-      const src = reader.result;
+    downscaleImage(file, 1920).then(blobToDataUrl).then(src => {
       setMessages(current => [...current, { id: Date.now(), author: "你", text: chatText.trim(), time: demoChatTime(), mine: true, kind, image: src, replyTo }]);
       setChatText("");
-    };
-  reader.onerror = () => showToast("相片讀取失敗，請換一張再試");
-    reader.readAsDataURL(file);
+    }).catch(() => showToast("相片讀取失敗，請換一張再試"));
   }
   function sendDemoChatImages(files: File[], replyTo?: number) {
     const caption = chatText.trim();
-    Promise.all(files.map(file => new Promise<string | null>(resolve => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(file);
-    }))).then(images => {
+    Promise.all(files.map(file => downscaleImage(file, 1920).then(blobToDataUrl).catch(() => null))).then(images => {
       const valid = images.filter((src): src is string => Boolean(src));
    if (!valid.length) { showToast("相片讀取失敗，請換一張再試"); return; }
       const totalChars = valid.reduce((sum, src) => sum + src.length, 0);
@@ -1823,26 +1918,22 @@ export default function HopeTripApp() {
     if (!files?.length) return;
     // Demo 相簿把照片以 data URL 存在 localStorage，必須限制型別與大小，
     // 否則大圖會塞爆瀏覽器配額，任意檔案也不該被當圖片讀進來。
-    const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
     const selected = Array.from(files).slice(0, 6);
-    const accepted = selected.filter(file =>
-      ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type) &&
-      file.size <= MAX_PHOTO_BYTES);
+    const accepted = selected.filter(file => !validateUploadImage(file));
     if (!accepted.length) {
-   showToast("請選擇 2MB 以內的 JPG、PNG、WebP 或 GIF 照片");
+   showToast("請選擇 15MB 以內的 JPG、PNG、WebP 或 GIF 照片，會自動幫你壓縮");
       return;
     }
     if (accepted.length < selected.length) {
    showToast("有些照片格式或大小不符，已略過，只加入符合的照片");
     }
     const tripKey = activeTrip.source === "supabase" ? `cloud:${activeTrip.id}` : `demo:${activeTrip.id}`;
-    const readers = accepted.map(file => new Promise<{ src: string; uploadedAt: string } | null>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === "string"
-        ? { src: reader.result, uploadedAt: new Date(file.lastModified || Date.now()).toISOString() } : null);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(file);
-    }));
+    const readers = accepted.map(async file => {
+      try {
+        const src = await blobToDataUrl(await downscaleImage(file, 1600));
+        return { src, uploadedAt: new Date(file.lastModified || Date.now()).toISOString() };
+      } catch { return null; }
+    });
     Promise.all(readers).then(images => {
       const valid = images.filter((image): image is { src: string; uploadedAt: string } => Boolean(image));
       if (!valid.length) {
@@ -1931,6 +2022,108 @@ export default function HopeTripApp() {
     return () => { active = false; window.clearInterval(poll); void supabase.removeChannel(channel); };
   }, [authUserId, currentTripId, section, tripRefreshVersion]);
 
+  // 聊天未讀紅點：統計我所有雲端旅行中，別人傳的、晚於我的 last_read_at 的訊息。
+  // 還沒執行已讀 migration 時查詢會失敗，安靜降級為沒有紅點，不擋其他功能。
+  useEffect(() => {
+    if (!authUserId) return;
+    let active = true;
+    let timer: number | undefined;
+    const supabase = createClient();
+    const loadUnread = async () => {
+      const { data: memberships, error } = await supabase.from("trip_members")
+        .select("trip_id, last_read_at").eq("user_id", authUserId);
+      if (!active) return;
+      if (error) { setUnreadByTrip({}); return; }
+      const counts = await Promise.all(((memberships ?? []) as Array<{ trip_id: string; last_read_at: string | null }>).map(async membership => {
+        let query = supabase.from("messages").select("id", { count: "exact", head: true })
+          .eq("trip_id", membership.trip_id).neq("sender_id", authUserId);
+        if (membership.last_read_at) query = query.gt("created_at", membership.last_read_at);
+        const { count, error: countError } = await query;
+        return [membership.trip_id, countError ? 0 : count ?? 0] as const;
+      }));
+      if (active) setUnreadByTrip(Object.fromEntries(counts.filter(([, count]) => count > 0)));
+    };
+    const scheduleLoad = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => { void loadUnread(); }, 300);
+    };
+    void loadUnread();
+    const channel = supabase.channel(`chat-unread-${authUserId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, scheduleLoad)
+      .on("postgres_changes", { event: "*", schema: "public", table: "trip_members", filter: `user_id=eq.${authUserId}` }, scheduleLoad)
+      .subscribe();
+    const poll = window.setInterval(() => { void loadUnread(); }, 15000);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.clearInterval(poll);
+      void supabase.removeChannel(channel);
+    };
+  }, [authUserId, tripRefreshVersion]);
+
+  // 已讀狀態：聊天頁即時讀取各成員 last_read_at（Realtime＋15 秒輪詢降級）。
+  useEffect(() => {
+    if (!authUserId || !currentTripId || section !== "chat") return;
+    let active = true;
+    const tripId = currentTripId;
+    const supabase = createClient();
+    const loadReceipts = async () => {
+      const { data, error } = await supabase.from("trip_members")
+        .select("user_id, last_read_at, last_read_message_id").eq("trip_id", tripId);
+      if (!active || error) return;
+      const receipts = new Map(((data ?? []) as Array<{ user_id: string; last_read_at: string | null; last_read_message_id: string | null }>)
+        .map(row => [row.user_id, row]));
+      setTripMembers(current => current.map(member => {
+        const receipt = receipts.get(member.user_id);
+        return receipt ? { ...member, last_read_at: receipt.last_read_at, last_read_message_id: receipt.last_read_message_id } : member;
+      }));
+    };
+    void loadReceipts();
+    const channel = supabase.channel(`chat-reads-${tripId}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "trip_members", filter: `trip_id=eq.${tripId}` }, () => { void loadReceipts(); })
+      .subscribe();
+    const poll = window.setInterval(() => { void loadReceipts(); }, 15000);
+    return () => { active = false; window.clearInterval(poll); void supabase.removeChannel(channel); };
+  }, [authUserId, currentTripId, section, tripRosterReady]);
+
+  // 進聊天室且畫面可見時，把最新訊息標記已讀，紅點隨即消失。
+  useEffect(() => {
+    const onVisible = () => { if (!document.hidden) setChatVisibilityTick(tick => tick + 1); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, []);
+  useEffect(() => {
+    if (section !== "chat" || !cloudMode || !currentTripId || !authUserId) return;
+    if (cloudMessages.tripId !== currentTripId || cloudMessages.loading || cloudMessages.error) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    const latest = cloudMessages.items[cloudMessages.items.length - 1];
+    if (!latest || markedReadRef.current[currentTripId] === latest.id) return;
+    markedReadRef.current[currentTripId] = latest.id;
+    let active = true;
+    Promise.resolve(createClient().rpc("mark_trip_chat_read", {
+      p_trip_id: currentTripId,
+      p_message_id: latest.id,
+    })).then(({ data, error }) => {
+      if (!active) return;
+      if (error) return; // 未跑 SQL 時安靜降級，不跳錯誤打擾聊天。
+      const readAt = typeof data === "string" ? data : latest.created_at;
+      setUnreadByTrip(current => {
+        if (!current[currentTripId]) return current;
+        const next = { ...current };
+        delete next[currentTripId];
+        return next;
+      });
+      setTripMembers(current => current.map(member => member.user_id === authUserId
+        ? { ...member, last_read_at: readAt, last_read_message_id: latest.id }
+        : member));
+    }).catch(() => { /* 已讀標記失敗不影響聊天 */ });
+    return () => { active = false; };
+  }, [section, cloudMode, currentTripId, authUserId, cloudMessages, chatVisibilityTick]);
+
   // 階段2：碰碰小社群公開貼文（未登入也可瀏覽，anon 欄位權限）＋我的收藏。
   useEffect(() => {
     if (section !== "community" || !supabaseConfigured || !authReady) return;
@@ -1940,9 +2133,15 @@ export default function HopeTripApp() {
       setCloudPosts(current => ({ ...current, loading: true, error: "" }));
       const supabase = createClient();
       const columns = authUserId
+        ? "id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, created_at"
+        : "id, place_name, description, address, image_url, image_urls, latitude, longitude, category, created_at";
+      const legacyColumns = authUserId
         ? "id, author_id, place_name, description, address, image_url, created_at"
         : "id, place_name, description, address, image_url, created_at";
       Promise.resolve(supabase.from("public_posts").select(columns).order("created_at", { ascending: false }).limit(50))
+        .then(async result => result.error
+          ? supabase.from("public_posts").select(legacyColumns).order("created_at", { ascending: false }).limit(50)
+          : result)
         .then(async ({ data, error }) => {
           if (error) throw error;
           const rows = (data ?? []) as unknown as CloudPost[];
@@ -2018,11 +2217,13 @@ export default function HopeTripApp() {
     if (!currentTripId || !authUserId || chatSending) return;
     setChatSending(true);
     const supabase = createClient();
-    const ext = (file.name.split(".").pop() || (kind === "image" ? "jpg" : "webm")).toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+    const uploadBlob: Blob = kind === "image" ? await downscaleImage(file, 1920) : file;
+    const ext = kind === "image" ? uploadExt(file, uploadBlob)
+      : (file.name.split(".").pop() || "webm").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
     const path = `${currentTripId}/${authUserId}/${crypto.randomUUID()}.${ext}`;
     try {
       const { error: uploadError } = await supabase.storage.from("trip-chat")
-        .upload(path, file, { contentType: file.type || undefined, upsert: false });
+        .upload(path, uploadBlob, { contentType: uploadBlob.type || file.type || undefined, upsert: false });
       if (uploadError) throw uploadError;
       try {
         await insertCloudMessage({
@@ -2047,10 +2248,10 @@ export default function HopeTripApp() {
     const paths: string[] = [];
     try {
       for (const file of files) {
-        const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : file.type === "image/gif" ? "gif" : "jpg";
-        const path = `${currentTripId}/${authUserId}/${crypto.randomUUID()}.${ext}`;
+        const blob = await downscaleImage(file, 1920);
+        const path = `${currentTripId}/${authUserId}/${crypto.randomUUID()}.${uploadExt(file, blob)}`;
         const { error: uploadError } = await supabase.storage.from("trip-chat")
-          .upload(path, file, { contentType: file.type, upsert: false });
+          .upload(path, blob, { contentType: blob.type || file.type, upsert: false });
         if (uploadError) throw uploadError;
         paths.push(path);
       }
@@ -2151,21 +2352,19 @@ export default function HopeTripApp() {
 
   async function uploadCloudPhotos(files: FileList | null) {
     if (!files?.length || !currentTripId || !authUserId) return;
-    const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
     const selected = Array.from(files).slice(0, 6);
-    const accepted = selected.filter(file =>
-      ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type) && file.size <= MAX_PHOTO_BYTES);
-  if (!accepted.length) { showToast("請選擇 2MB 以內的 JPG、PNG、WebP 或 GIF 照片"); return; }
+    const accepted = selected.filter(file => !validateUploadImage(file));
+  if (!accepted.length) { showToast("請選擇 15MB 以內的 JPG、PNG、WebP 或 GIF 照片，會自動幫你壓縮"); return; }
   if (accepted.length < selected.length) showToast("有些照片格式或大小不符，已略過，只上傳符合的照片");
     setStage2Saving(true);
     const supabase = createClient();
     let uploaded = 0;
     try {
       for (const file of accepted) {
-        const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : file.type === "image/gif" ? "gif" : "jpg";
-        const path = `${currentTripId}/${authUserId}/${crypto.randomUUID()}.${ext}`;
+        const blob = await downscaleImage(file, 1920);
+        const path = `${currentTripId}/${authUserId}/${crypto.randomUUID()}.${uploadExt(file, blob)}`;
         const { error: uploadError } = await supabase.storage.from("trip-photos")
-          .upload(path, file, { contentType: file.type, upsert: false });
+          .upload(path, blob, { contentType: blob.type || file.type, upsert: false });
         if (uploadError) throw uploadError;
         const { error: insertError } = await supabase.from("photos").insert({
           trip_id: currentTripId, uploaded_by: authUserId, storage_path: path,
@@ -2209,18 +2408,45 @@ export default function HopeTripApp() {
     const d = new FormData(e.currentTarget);
     const place = String(d.get("place") || "").trim();
     const description = String(d.get("description") || "").trim();
-  if (!place || place.length > 160 || description.length > 4000) { showToast("景點名稱必填（最多 160 字），描述最多 4000 字"); return; }
+    const address = String(d.get("address") || "").trim().slice(0, 500);
+    const category = String(d.get("category") || "景點");
+    const latitude = parseCoordinate(d.get("latitude"), -90, 90);
+    const longitude = parseCoordinate(d.get("longitude"), -180, 180);
+    const files = (d.getAll("post_images") as File[]).filter(file => file.size > 0).slice(0, 6);
+    const bad = files.find(file => validateUploadImage(file));
+    if (!place || place.length > 160 || description.length > 4000) { showToast("景點名稱必填（最多 160 字），描述最多 4000 字"); return; }
+    if (bad) { showToast(validateUploadImage(bad)); return; }
     setStage2Saving(true);
+    const supabase = createClient();
+    const uploadedPaths: string[] = [];
     try {
-      const { data, error } = await createClient().from("public_posts")
-        .insert({ author_id: authUserId, place_name: place, description })
-        .select("id, author_id, place_name, description, address, image_url, created_at").single();
+      const imageUrls: string[] = [];
+      for (const file of files) {
+        const blob = await downscaleImage(file, 1920);
+        const path = `${authUserId}/${crypto.randomUUID()}.${uploadExt(file, blob)}`;
+        const { error: uploadError } = await supabase.storage.from("post-images")
+          .upload(path, blob, { contentType: blob.type || file.type, upsert: false });
+        if (uploadError) throw uploadError;
+        uploadedPaths.push(path);
+        imageUrls.push(supabase.storage.from("post-images").getPublicUrl(path).data.publicUrl);
+      }
+      const row = { author_id: authUserId, place_name: place, description, address,
+        image_url: imageUrls[0] ?? null, image_urls: imageUrls, latitude, longitude, category };
+      let { data, error } = await supabase.from("public_posts").insert(row)
+        .select("id, author_id, place_name, description, address, image_url, image_urls, latitude, longitude, category, created_at").single();
+      if (error && /image_urls|latitude|longitude|category|column|42703|PGRST204/i.test(errorMessage(error, ""))) {
+        ({ data, error } = await supabase.from("public_posts")
+          .insert({ author_id: authUserId, place_name: place, description, address, image_url: imageUrls[0] ?? null })
+          .select("id, author_id, place_name, description, address, image_url, created_at").single());
+        if (!error) showToast("貼文已發布；執行合併 SQL 後多圖與地點會完整顯示");
+      }
       if (error) throw error;
       setCloudPosts(current => ({ ...current, items: [{ ...(data as CloudPost), author_name: profileDisplayName, author_avatar_url: avatarUrl }, ...current.items] }));
       setModal("");
-   showToast("景點分享已發布到碰碰小社群");
+      showToast("景點分享已發布到碰碰小社群");
     } catch (error) {
-      showToast(friendlyCloudError(error, "發布失敗，請稍後再試。"));
+      if (uploadedPaths.length) await supabase.storage.from("post-images").remove(uploadedPaths).catch(() => undefined);
+      showToast(friendlyCloudError(error, "發布失敗，請稍後再試（若剛更新，請先執行合併 SQL）。"));
     } finally { setStage2Saving(false); }
   }
 
@@ -2312,6 +2538,25 @@ export default function HopeTripApp() {
     }
   }
 
+  async function changeTripStatus(trip: Trip, next: "planned" | "ongoing" | "ended") {
+    if (statusSaving) return;
+    setStatusSaving(true);
+    try {
+      if (trip.source === "supabase") {
+        const { error } = await createClient().from("trips")
+          .update({ status: next, ended_at: next === "ended" ? new Date().toISOString() : null })
+          .eq("id", String(trip.id));
+        if (error) throw error;
+        setCloudTrips(current => current.map(item => item.id === trip.id ? { ...item, status: next } : item));
+      } else {
+        setTrips(current => current.map(item => item.id === trip.id ? { ...item, status: next } : item));
+      }
+      showToast(next === "ended" ? "旅行結束了，來看看回顧和結算" : next === "ongoing" ? "旅行開始了，玩得開心" : "旅行已重新開啟");
+      if (next === "ended") openRecap({ ...trip, status: next });
+    } catch (error) {
+      showToast(friendlyCloudError(error, "更新旅行狀態失敗，請先執行合併 SQL 再試。"));
+    } finally { setStatusSaving(false); }
+  }
   function openRecap(trip: Trip) {
     const key = trip.source === "supabase" ? `cloud:${trip.id}` : `demo:${trip.id}`;
     setRecapTripKey(key);
@@ -2362,6 +2607,25 @@ export default function HopeTripApp() {
     : (isTemplateTrip(recapTrip) ? startPlans.filter(plan => plan.tripId === Number(recapTrip.id)) : plans.filter(plan => (plan.tripId ?? 1) === Number(recapTrip.id)))
         .sort((a, b) => a.day - b.day || a.time.localeCompare(b.time))
         .map(plan => ({ name: plan.name, date: addDays(recapTrip.start, plan.day - 1), time: plan.time, latitude: plan.latitude, longitude: plan.longitude }));
+  const recapSettlement: Array<{ from: string; to: string; amount: number }> = (() => {
+    if (recapTrip.source !== "supabase" || cloudExpenses.tripId !== String(recapTrip.id)) return [];
+    const net = new Map<string, number>();
+    cloudExpenses.items.forEach(item => net.set(item.payer_id, (net.get(item.payer_id) ?? 0) + item.amount_twd));
+    cloudShares.forEach(share => net.set(share.user_id, (net.get(share.user_id) ?? 0) - share.share_amount_twd));
+    const nameOf = (id: string) => tripMembers.find(m => m.user_id === id)?.display_name || "旅伴";
+    const debtors = [...net.entries()].filter(([, v]) => v < 0).map(([id, v]) => ({ id, amount: -v })).sort((a, b) => b.amount - a.amount);
+    const creditors = [...net.entries()].filter(([, v]) => v > 0).map(([id, v]) => ({ id, amount: v })).sort((a, b) => b.amount - a.amount);
+    const transfers: Array<{ from: string; to: string; amount: number }> = [];
+    let i = 0, j = 0;
+    while (i < debtors.length && j < creditors.length) {
+      const amount = Math.min(debtors[i].amount, creditors[j].amount);
+      if (amount > 0) transfers.push({ from: nameOf(debtors[i].id), to: nameOf(creditors[j].id), amount });
+      debtors[i].amount -= amount; creditors[j].amount -= amount;
+      if (debtors[i].amount === 0) i++;
+      if (creditors[j].amount === 0) j++;
+    }
+    return transfers;
+  })();
   const recapExpenseTotal: number | null = recapTrip.source === "supabase"
     ? (cloudExpenses.tripId === String(recapTrip.id) && cloudExpenses.items.length
         ? cloudExpenses.items.reduce((sum, item) => sum + item.amount_twd, 0) : null)
@@ -2384,7 +2648,7 @@ export default function HopeTripApp() {
   if (authPage) {
     const forgot = section === "forgot-password";
     const reset = section === "reset-password";
-    return <div className="auth-wrap"><Link href="/" className="brand auth-brand"><span className="brand-mark"><Image src="/logo.png" alt="好碰遊 HOPE TRIP" width={36} height={36} priority/></span><span>好碰遊 <small>HOPE TRIP</small></span></Link><div className="auth-card"><div className="auth-art"><Luggage size={44}/><span><Sparkles size={18}/></span><i><Cloud size={22}/></i></div>
+    return <div className="auth-wrap"><Link href="/" className="brand auth-brand"><span className="brand-mark"><Image src="/logo.png" alt="好碰遊 HOPE TRIP" width={36} height={36} priority/></span><span>好碰遊 <small>HOPE TRIP</small></span></Link><div className="auth-card"><div className="auth-art"><Image className="illus illus-auth" src="/illustrations/auth-welcome.webp" alt="綠色和橘色圖釘揮手歡迎你" width={800} height={800} priority/></div>
       <p className="eyebrow">{forgot ? "FORGOT YOUR PASSWORD" : reset ? "SET A NEW PASSWORD" : section === "login" ? "WELCOME BACK" : "YOUR JOURNEY STARTS HERE"}</p>
       <h1>{forgot ? "忘記密碼了嗎？" : reset ? "設定新密碼" : section === "login" ? "旅伴，歡迎回來！" : "一起展開新旅程"}</h1>
       <p className="muted center">{forgot ? "輸入註冊用的電子郵件，我們寄重設連結給你" : reset ? "輸入新的密碼，之後就能用新密碼登入" : section === "login" ? "登入後繼續整理你們的小旅行" : "建立帳號，把每一趟旅行收進手帳"}</p>
@@ -2409,7 +2673,7 @@ export default function HopeTripApp() {
     <aside className={`sidebar ${mobileMenu ? "open" : ""}`}>
       <Link href="/" className="brand"><span className="brand-mark"><Image src="/logo.png" alt="好碰遊 HOPE TRIP" width={36} height={36} priority/></span><span>好碰遊<small>HOPE TRIP</small></span></Link>
       <div className="nav-caption">一起去旅行</div>
-      <nav className="side-nav">{navItems.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={() => setMobileMenu(false)} className={`nav-link ${(section === "home" ? href === "/" : href === `/${section}`) ? "selected" : ""}`}><Icon size={18} strokeWidth={1.8}/>{label}{label === "旅行聊天室" && <span className="nav-dot"/>}</Link>)}</nav>
+      <nav className="side-nav">{navItems.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={() => setMobileMenu(false)} className={`nav-link ${(section === "home" ? href === "/" : href === `/${section}`) ? "selected" : ""}`}><Icon size={18} strokeWidth={1.8}/>{label}{label === "旅行聊天室" && unreadChatCount > 0 && <span className="nav-unread" aria-label={`${unreadChatCount} 則未讀訊息`}>{unreadChatCount > 99 ? "99+" : unreadChatCount}</span>}</Link>)}</nav>
       <div className="sidebar-trip"><div className="sidebar-trip-top"><span className="mini-emoji">{activeTrip.emoji}</span><span className="live-dot"/></div><p>最近的小旅行</p><strong>{activeTrip.name}</strong><span>{activeTrip.source === "supabase" ? "雲端旅行空間" : isTemplateTrip(activeTrip) ? "範例模板（不是你的旅行）" : "本機旅行副本"}</span><Link href={`/trip/${activeTrip.id}`}>打開旅行空間 <ArrowRight size={14}/></Link></div>
       <div className="sidebar-bottom"><Link href="/profile" className={`nav-link ${section === "profile" ? "selected" : ""}`}><AvatarImg className="sidebar-avatar" src={avatarUrl ?? (avatar.startsWith("data:image/") ? avatar : null)} fallback={avatar.startsWith("data:image/") ? "🌼" : avatar}/>個人資料</Link><div className="demo-label"><span/>{cloudMode ? "雲端旅行模式" : "Demo 展示模式"}</div></div>
     </aside>
@@ -2420,7 +2684,7 @@ export default function HopeTripApp() {
       <div className="page-content page-enter" key={pathname}>
         {section === "home" && <Dashboard displayName={profileDisplayName} trips={visibleTrips} onCreate={openTripCreator} invitations={myInvitations} invitationsLoading={myInvitationsLoading} invitationsError={myInvitationsError} onAcceptInvitation={acceptTripInvitation} onDeclineInvitation={declineTripInvitation} invitationActionId={invitationActionId} />}
         {section === "trips" && <TripsPage trips={visibleTrips} onCreate={openTripCreator} canCreate={authReady && Boolean(authUserId)} authReady={authReady} loading={cloudTripsLoading} error={cloudTripsError} onUseTemplate={useTemplate} copyingTemplateId={copyingTemplateId} signedIn={Boolean(authUserId)} canManage={canManageTrip} onSettings={openTripSettings} onDelete={openDeleteTrip} />}
-        {section === "trip" && <TripPage trip={activeTrip} members={tripRosterReady ? tripMembers : []} membersLoading={Boolean(currentTripId) && (!tripRosterReady || tripMembersLoading)} membersError={tripRosterReady ? tripMembersError : ""} isOwner={isTripOwner} invitations={tripRosterReady && isTripOwner ? ownerInvitations : []} invitationsError={tripRosterReady && isTripOwner ? ownerInvitationsError : ""} onInvite={() => { setInviteError(""); setInviteEmail(""); setLastInvitedEmail(""); setModal("invite"); }} onOpenItinerary={() => { if (typeof activeTrip.id === "number") setDemoTripId(activeTrip.id); router.push("/itinerary"); }} onUseTemplate={useTemplate} copyingTemplateId={copyingTemplateId} onOpenRecap={() => openRecap(activeTrip)} onSettings={() => openTripSettings(activeTrip)} onDelete={() => openDeleteTrip(activeTrip)} canManage={canManageTrip(activeTrip)} currentUserId={authUserId} memberSaving={memberSaving} onLeave={leaveTrip} onRemoveMember={removeMember} />}
+        {section === "trip" && <TripPage trip={activeTrip} members={tripRosterReady ? tripMembers : []} membersLoading={Boolean(currentTripId) && (!tripRosterReady || tripMembersLoading)} membersError={tripRosterReady ? tripMembersError : ""} isOwner={isTripOwner} invitations={tripRosterReady && isTripOwner ? ownerInvitations : []} invitationsError={tripRosterReady && isTripOwner ? ownerInvitationsError : ""} onInvite={() => { setInviteError(""); setInviteEmail(""); setLastInvitedEmail(""); setModal("invite"); }} onOpenItinerary={() => { if (typeof activeTrip.id === "number") setDemoTripId(activeTrip.id); router.push("/itinerary"); }} onUseTemplate={useTemplate} copyingTemplateId={copyingTemplateId} onOpenRecap={() => openRecap(activeTrip)} onSettings={() => openTripSettings(activeTrip)} onDelete={() => openDeleteTrip(activeTrip)} onChangeStatus={changeTripStatus} statusSaving={statusSaving} canManage={canManageTrip(activeTrip)} currentUserId={authUserId} memberSaving={memberSaving} onLeave={leaveTrip} onRemoveMember={removeMember} />}
         {section === "itinerary" && (cloudMode
           ? <CloudItineraryPage trip={activeTrip} cloudTrips={cloudTrips} onSelectTrip={setSelectedTripId} plans={cloudPlans.tripId === currentTripId ? cloudPlans.items : []} loading={cloudPlans.tripId !== currentTripId || cloudPlans.loading} error={cloudPlans.tripId === currentTripId ? cloudPlans.error : ""} date={cloudPlanDate} setDate={setCloudPlanDate} saving={cloudSaving} onAdd={() => { setEditingPlan(null); openCloudModal("cloud-plan"); }} onEdit={plan => { setEditingPlan(plan); openCloudModal("cloud-plan"); }} onDelete={deleteCloudPlan} toast={showToast}/>
           : <><DemoModeNote authReady={authReady} signedIn={Boolean(authUserId)} feature="行程管理"/><ItineraryPage trip={trips.find(t => Number(t.id) === demoTripId && t.source !== "supabase") ?? starterTrips[0]} demoTrips={trips.filter(trip => trip.source !== "supabase")} onSelectTrip={(id) => { setDemoTripId(id); setActiveDay(1); }} plans={plans.filter(item => (item.tripId ?? 1) === demoTripId && item.day === activeDay)} day={activeDay} setDay={setActiveDay} onAdd={() => setModal("itinerary")} toast={showToast}/></>)}
@@ -2438,8 +2702,8 @@ export default function HopeTripApp() {
           : <><DemoModeNote authReady={authReady} signedIn={Boolean(authUserId)} feature="旅伴聊天室"/><ChatPage messages={messages} text={chatText} setText={setChatText} onSend={sendMessage} toast={showToast} onSendFile={sendDemoChatFile} onSendImages={sendDemoChatImages} onSendLocation={sendDemoLocation} onToggleReaction={toggleDemoReaction} onDelete={deleteDemoMessage} onEdit={editDemoMessage} /></>)}
     {section ==="community" && <CommunityPage posts={posts} cloudPosts={cloudPosts} favoritePostIds={favoritePostIds} signedIn={Boolean(authUserId)} supabaseConfigured={supabaseConfigured} onAdd={() => authUserId ? setModal("post") : router.push("/login")} onLike={id => setPosts(posts.map(p => p.id === id ? {...p, liked: !p.liked} : p))} onToggleFavorite={toggleFavorite} currentUserId={authUserId} deletingPost={deletingPost} onDeletePost={deleteCloudPost} onDeleteDemoPost={id => { setPosts(posts.filter(p => p.id !== id)); showToast("貼文已刪除"); }} toast={showToast} />}
         {section === "templates" && <TemplatesPage onUseTemplate={useTemplate} copyingTemplateId={copyingTemplateId} signedIn={Boolean(authUserId)} onOpenRecap={openRecap} />}
-        {section === "recap" && <RecapPage trip={recapTrip} options={recapOptions} selectedKey={recapOption.key} onSelect={(key) => { setRecapTripKey(key); try { localStorage.setItem("hope-trip-recap-trip", key); } catch { /* 忽略 */ } const opt = recapOptions.find(o => o.key === key); if (opt?.trip.source === "supabase") setSelectedTripId(String(opt.trip.id)); else if (opt && typeof opt.trip.id === "number") setDemoTripId(opt.trip.id); }} spots={recapSpots} expenseTotal={recapExpenseTotal} photos={recapPhotos} toast={showToast} />}
-        {section === "profile" && <ProfilePage avatar={avatar} avatarUrl={avatarUrl} avatarSaving={avatarSaving} signedIn={Boolean(authUserId)} displayName={profileDisplayName} onUploadAvatar={uploadAvatar} onRemoveAvatar={removeAvatar} onSaveName={saveDisplayName} nameSaving={nameSaving} toast={showToast} onSignOut={signOut} onInvitations={() => setNotificationsOpen(true)} />}
+        {section === "recap" && <RecapPage trip={recapTrip} options={recapOptions} selectedKey={recapOption.key} onSelect={(key) => { setRecapTripKey(key); try { localStorage.setItem("hope-trip-recap-trip", key); } catch { /* 忽略 */ } const opt = recapOptions.find(o => o.key === key); if (opt?.trip.source === "supabase") setSelectedTripId(String(opt.trip.id)); else if (opt && typeof opt.trip.id === "number") setDemoTripId(opt.trip.id); }} spots={recapSpots} expenseTotal={recapExpenseTotal} settlement={recapSettlement} photos={recapPhotos} toast={showToast} />}
+        {section === "profile" && <ProfilePage avatar={avatar} avatarUrl={avatarUrl} avatarSaving={avatarSaving} signedIn={Boolean(authUserId)} displayName={profileDisplayName} onUploadAvatar={uploadAvatar} onRemoveAvatar={removeAvatar} onSaveName={saveDisplayName} nameSaving={nameSaving} bio={profileBio} onSaveBio={saveBio} bioSaving={bioSaving} toast={showToast} onSignOut={signOut} onInvitations={() => setNotificationsOpen(true)} />}
         {!["home", "trips", "trip", "itinerary", "expenses", "album", "diary", "chat", "community", "templates", "recap", "profile"].includes(section) && (
           <div className="empty-state not-found-state">
             <span className="not-found-emoji"><Compass size={44}/></span>
@@ -2463,19 +2727,23 @@ function TripCover({ trip, small = false }: { trip: Trip; small?: boolean }) { r
 function Dashboard({ displayName, trips, onCreate, invitations, invitationsLoading, invitationsError, onAcceptInvitation, onDeclineInvitation, invitationActionId }: { displayName: string; trips: Trip[]; onCreate: () => void; invitations: MyTripInvitation[]; invitationsLoading: boolean; invitationsError: string; onAcceptInvitation: (id: string) => void; onDeclineInvitation: (id: string) => void; invitationActionId: string | null }) {
   const ownTrips = trips.filter(trip => !isTemplateTrip(trip));
   const shownTrips = (ownTrips.length ? ownTrips : starterTrips).slice(0, 3);
+  const recentTrips = [...ownTrips].sort((a, b) => (b.end || b.start || "").localeCompare(a.end || a.start || "")).slice(0, 2);
   return <>
-  <section className="welcome-banner"><div className="welcome-copy"><span className="sun-tag"><Sun size={14}/> 今天也適合出發</span><h1>嗨，{displayName ||"旅伴"} <span className="welcome-hand"><Hand size={30}/></span><br/>準備好下一趟旅行了嗎？</h1><p>把想去的地方、想吃的美食，<br className="desktop-break"/>和喜歡的人一起慢慢收進手帳裡。</p><Button onClick={onCreate}><Plus size={17}/> 建立新旅行</Button></div><div className="welcome-art"><div className="cloud cloud-one"><Cloud size={54}/></div><div className="sun-circle"/><div className="mountain mountain-back"/><div className="mountain mountain-front"/><div className="travel-stamp">HOPE<br/>TRIP<br/><span></span></div><div className="little-plane"></div><div className="banner-caption">collect little moments</div></div><div className="banner-sparkle sparkle-a"></div><div className="banner-sparkle sparkle-b"></div></section>
-    <section className="section-block"><div className="section-heading"><div><p className="eyebrow">YOUR NEXT ADVENTURE</p><h2>{ownTrips.length ? "即將開始的小旅行" : "範例旅行模板"} <span className="hand-underline"><Sparkles size={16}/></span></h2></div><Link className="text-link" href="/trips">所有旅行 <ArrowRight size={15}/></Link></div><div className="trip-grid">{shownTrips.map((trip, i) => <Link href={`/trip/${trip.id}`} key={trip.id} className={`trip-card ${i === 0 ? "featured" : ""}`}><TripCover trip={trip}/><div className="trip-card-body"><div className="trip-card-title"><h3>{trip.name}</h3><span className={`trip-source ${trip.source === "supabase" ? "cloud" : "demo"}`}>{trip.source === "supabase" ? "雲端" : isTemplateTrip(trip) ? "範例模板" : "本機副本"}</span></div><p className="trip-meta"><CalendarDays size={14}/>{trip.dates}</p><div className="trip-card-foot"><span><Users size={14}/>{trip.people} 位旅伴</span><span className={`status-pill ${i === 0 ? "soon" : "planning"}`}>{i === 0 ? "即將出發" : "規劃中"}</span></div></div></Link>)}{shownTrips.length === 0 && <div className="empty-state"><Sprout className="empty-icon" size={30}/><b>還沒有旅行</b><span>建立一趟小旅行，開始邀請朋友吧！</span></div>}</div></section>
-  <div className="dashboard-bottom"><section className="recent-card"><div className="section-heading compact"><div><p className="eyebrow">MEMORIES TOGETHER</p><h2>最近旅行紀錄</h2></div><Link className="text-link" href="/trips">查看全部 <ArrowRight size={15}/></Link></div><div className="memory-row"><div className="memory-photo" style={{backgroundImage:`url("${imageFor("台南")}")`}}><Leaf size={22}/></div><div className="memory-copy"><span className="memory-date">2026 年 10 月</span><b>台南的午後散步</b><span>和米米、阿哲一起收集老屋和甜點</span></div><div className="memory-count"><Camera size={15}/> 18 張回憶</div></div><div className="memory-row"><div className="memory-photo photo-blue"></div><div className="memory-copy"><span className="memory-date">2026 年 7 月</span><b>花蓮兩天一夜</b><span>海風、星星，還有吃不完的麻糬</span></div><div className="memory-count"><Camera size={15}/> 26 張回憶</div></div></section><aside className="invite-card"><div className="invite-icon"><Bell size={19}/></div><span className="eyebrow">TRIP INVITATIONS</span><h3>旅行邀請</h3>{invitationsLoading ? <p>正在查看寄給你的邀請…</p> : invitationsError ? <p className="auth-feedback error" role="alert">{invitationsError}</p> : invitations.length ? <div className="dashboard-invitations">{invitations.map(invitation => <div className="dashboard-invitation" key={invitation.invitation_id}><b>{invitation.trip_name}</b><span>{invitation.owner_name} 邀請你一起出發</span><div className="notification-actions"><button className="btn primary" disabled={invitationActionId !== null} onClick={() => onAcceptInvitation(invitation.invitation_id)}>接受邀請</button><button className="btn secondary" disabled={invitationActionId !== null} onClick={() => onDeclineInvitation(invitation.invitation_id)}>婉拒</button></div></div>)}</div> : <p>目前沒有待接受的邀請。朋友邀請你一起出發時，會顯示在這裡。</p>}<div className="invite-doodle"></div></aside></div>
+  <section className="welcome-banner"><div className="welcome-copy"><span className="sun-tag"><Sun size={14}/> 今天也適合出發</span><h1>嗨，{displayName ||"旅伴"} <span className="welcome-hand"><Hand size={30}/></span><br/>準備好下一趟旅行了嗎？</h1><p>把想去的地方、想吃的美食，<br className="desktop-break"/>和喜歡的人一起慢慢收進手帳裡。</p><Button onClick={onCreate}><Plus size={17}/> 建立新旅行</Button></div><div className="welcome-art"><Image className="illus illus-wide" src="/illustrations/home-hero.webp" alt="綠色和橘色圖釘站在地圖上準備旅行" width={1200} height={675} priority/></div><div className="banner-sparkle sparkle-a"></div><div className="banner-sparkle sparkle-b"></div></section>
+    <section className="section-block"><div className="section-heading"><div><p className="eyebrow">YOUR NEXT ADVENTURE</p><h2>{ownTrips.length ? "即將開始的小旅行" : "範例旅行模板"} <span className="hand-underline"><Sparkles size={16}/></span></h2></div><Link className="text-link" href="/trips">所有旅行 <ArrowRight size={15}/></Link></div><div className="trip-grid">{shownTrips.map((trip, i) => <Link href={`/trip/${trip.id}`} key={trip.id} className={`trip-card ${i === 0 ? "featured" : ""}`}><TripCover trip={trip}/><div className="trip-card-body"><div className="trip-card-title"><h3>{trip.name}</h3><span className={`trip-source ${trip.source === "supabase" ? "cloud" : "demo"}`}>{trip.source === "supabase" ? "雲端" : isTemplateTrip(trip) ? "範例模板" : "本機副本"}</span></div><p className="trip-meta"><CalendarDays size={14}/>{trip.dates}</p><div className="trip-card-foot"><span><Users size={14}/>{trip.people} 位旅伴</span><span className={`status-pill ${tripStatus(trip).cls}`}>{tripStatus(trip).label}</span></div></div></Link>)}{shownTrips.length === 0 && <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-trip.webp" alt="背著背包看地圖的橘色圖釘" width={800} height={800}/><b>還沒有旅行</b><span>建立一趟小旅行，開始邀請朋友吧！</span></div>}</div></section>
+  <div className="dashboard-bottom"><section className="recent-card"><div className="section-heading compact"><div><p className="eyebrow">MEMORIES TOGETHER</p><h2>最近旅行紀錄</h2></div><Link className="text-link" href="/trips">查看全部 <ArrowRight size={15}/></Link></div>{recentTrips.length ? recentTrips.map(trip => <Link className="memory-row" href={`/trip/${trip.id}`} key={trip.id}><div className="memory-photo" style={trip.coverUrl ? { backgroundImage: `url("${trip.coverUrl}")` } : { backgroundImage: `url("${imageFor(trip.place)}")` }}><Leaf size={22}/></div><div className="memory-copy"><span className="memory-date">{trip.dates}</span><b>{trip.name}</b><span>{trip.place} · {tripStatus(trip).label}</span></div><div className="memory-count"><Users size={15}/> {trip.people} 位旅伴</div></Link>) : <p className="muted">還沒有自己的旅行紀錄。建立一趟旅行，或從範例模板複製開始，這裡就會出現你的紀錄。</p>}
+</section><aside className="invite-card"><div className="invite-icon"><Bell size={19}/></div><span className="eyebrow">TRIP INVITATIONS</span><h3>旅行邀請</h3>{invitationsLoading ? <p>正在查看寄給你的邀請…</p> : invitationsError ? <p className="auth-feedback error" role="alert">{invitationsError}</p> : invitations.length ? <div className="dashboard-invitations">{invitations.map(invitation => <div className="dashboard-invitation" key={invitation.invitation_id}><b>{invitation.trip_name}</b><span>{invitation.owner_name} 邀請你一起出發</span><div className="notification-actions"><button className="btn primary" disabled={invitationActionId !== null} onClick={() => onAcceptInvitation(invitation.invitation_id)}>接受邀請</button><button className="btn secondary" disabled={invitationActionId !== null} onClick={() => onDeclineInvitation(invitation.invitation_id)}>婉拒</button></div></div>)}</div> : <p>目前沒有待接受的邀請。朋友邀請你一起出發時，會顯示在這裡。</p>}<div className="invite-doodle"></div></aside></div>
     <div className="demo-disclaimer"><Sparkles size={14}/> 標示「雲端」的是你的旅行；標示「範例模板」的是內建範例，不是你的旅行，可到<Link href="/templates">範例模板</Link>一鍵複製成自己的。</div>
   </>;
 }
 function TripsPage({ trips, onCreate, canCreate, authReady, loading, error, onUseTemplate, copyingTemplateId, signedIn, canManage, onSettings, onDelete }: { trips: Trip[]; onCreate: () => void; canCreate: boolean; authReady: boolean; loading: boolean; error: string; onUseTemplate: (trip: Trip) => void; copyingTemplateId: number | null; signedIn: boolean; canManage: (trip: Trip) => boolean; onSettings: (trip: Trip) => void; onDelete: (trip: Trip) => void }) {
   const [query, setQuery] = useState("");
+  const [tripFilter, setTripFilter] = useState<"all" | "upcoming" | "memories">("all");
   const ownTrips = trips.filter(trip => !isTemplateTrip(trip));
   const filteredTrips = ownTrips.filter(trip =>
-    trip.name.toLowerCase().includes(query.trim().toLowerCase()) ||
-    trip.place.toLowerCase().includes(query.trim().toLowerCase()));
+    (tripFilter === "all" || (tripFilter === "memories" ? tripStatus(trip).label === "已結束" : tripStatus(trip).label !== "已結束")) &&
+    (trip.name.toLowerCase().includes(query.trim().toLowerCase()) ||
+    trip.place.toLowerCase().includes(query.trim().toLowerCase())));
   const createAction = canCreate
     ? <Button onClick={onCreate}><Plus size={17}/> 建立新旅行</Button>
     : authReady
@@ -2485,18 +2753,25 @@ function TripsPage({ trips, onCreate, canCreate, authReady, loading, error, onUs
     <PageHeading eyebrow="YOUR TRAVEL NOTEBOOK" title="我的旅行" description="每一趟旅行，都是和朋友一起寫下的故事。" action={createAction}/>
     {loading && <p className="trip-load-message" role="status">正在讀取你在 Supabase 的旅行…</p>}
     {error && <p className="auth-feedback error trip-load-error" role="alert">{error}</p>}
-    <div className="filter-row"><span className="filter-chip active">我的旅行 <span>{ownTrips.length}</span></span><span className="filter-chip">即將出發</span><span className="filter-chip">旅行回憶</span><div className="search-box"><Search size={16}/><input placeholder="搜尋旅行或目的地" value={query} onChange={e => setQuery(e.target.value)} aria-label="搜尋旅行"/></div></div>
-    <div className="trip-grid all-trips">{filteredTrips.map((trip, i) => <div key={trip.id} className="trip-card" data-name={trip.name}><Link href={`/trip/${trip.id}`} className="trip-card-link"><TripCover trip={trip}/><div className="trip-card-body"><div className="trip-card-title"><h3>{trip.name}</h3><span className={`trip-source ${trip.source === "supabase" ? "cloud" : "demo"}`}>{trip.source === "supabase" ? "雲端" : "本機副本"}</span></div><p className="trip-meta"><CalendarDays size={14}/>{trip.dates}</p><p className="trip-description">{trip.description}</p><div className="trip-card-foot"><span><Users size={14}/>{trip.people} 位旅伴</span><span className={`status-pill ${i === 0 ? "soon" : "planning"}`}>{i === 0 ? "即將出發" : "規劃中"}</span></div></div></Link>{canManage(trip) && <div className="trip-card-actions"><button type="button" className="trip-card-action" onClick={() => onSettings(trip)}><Settings size={15}/> 旅行設置</button><button type="button" className="trip-card-action danger" onClick={() => onDelete(trip)}><Trash2 size={15}/> 刪除旅行</button></div>}</div>)}{filteredTrips.length === 0 && !loading && <div className="empty-state"><Sprout className="empty-icon" size={30}/><b>{query ? "找不到符合的旅行" : "還沒有自己的旅行"}</b><span>{query ? "換個關鍵字找找看，或建立一趟新的小旅行。" : "建立一趟，或從下方範例模板一鍵複製開始！"}</span></div>}</div>
+    <div className="filter-row"><button type="button" className={`filter-chip ${tripFilter === "all" ? "active" : ""}`} onClick={() => setTripFilter("all")}>我的旅行 <span>{ownTrips.length}</span></button><button type="button" className={`filter-chip ${tripFilter === "upcoming" ? "active" : ""}`} onClick={() => setTripFilter("upcoming")}>即將出發</button><button type="button" className={`filter-chip ${tripFilter === "memories" ? "active" : ""}`} onClick={() => setTripFilter("memories")}>旅行回憶</button><div className="search-box"><Search size={16}/><input placeholder="搜尋旅行或目的地" value={query} onChange={e => setQuery(e.target.value)} aria-label="搜尋旅行"/></div></div>
+    <div className="trip-grid all-trips">{filteredTrips.map((trip) => <div key={trip.id} className="trip-card" data-name={trip.name}><Link href={`/trip/${trip.id}`} className="trip-card-link"><TripCover trip={trip}/><div className="trip-card-body"><div className="trip-card-title"><h3>{trip.name}</h3><span className={`trip-source ${trip.source === "supabase" ? "cloud" : "demo"}`}>{trip.source === "supabase" ? "雲端" : "本機副本"}</span></div><p className="trip-meta"><CalendarDays size={14}/>{trip.dates}</p><p className="trip-description">{trip.description}</p><div className="trip-card-foot"><span><Users size={14}/>{trip.people} 位旅伴</span><span className={`status-pill ${tripStatus(trip).cls}`}>{tripStatus(trip).label}</span></div></div></Link>{canManage(trip) && <div className="trip-card-actions"><button type="button" className="trip-card-action" onClick={() => onSettings(trip)}><Settings size={15}/> 旅行設置</button><button type="button" className="trip-card-action danger" onClick={() => onDelete(trip)}><Trash2 size={15}/> 刪除旅行</button></div>}</div>)}{filteredTrips.length === 0 && !loading && <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-trip.webp" alt="背著背包看地圖的橘色圖釘" width={800} height={800}/><b>{query || tripFilter !== "all" ? "找不到符合的旅行" : "還沒有自己的旅行"}</b><span>{query ? "換個關鍵字找找看，或建立一趟新的小旅行。" : "建立一趟，或從下方範例模板一鍵複製開始！"}</span></div>}</div>
     <section className="template-section" id="templates"><div className="section-heading"><div><p className="eyebrow">EXAMPLE TEMPLATES</p><h2>範例旅行模板</h2></div><Link className="text-link" href="/templates">看全部模板 <ArrowRight size={15}/></Link></div>
     <p className="template-note">下面三趟是內建範例，<b>不是你的旅行</b>。點「用這個模板建立我的旅行」，就會複製一份屬於你的行程。</p>
     <div className="template-grid">{starterTrips.map(trip => <TemplateCard key={trip.id} trip={trip} onUseTemplate={onUseTemplate} copying={copyingTemplateId === Number(trip.id)} signedIn={signedIn} compact />)}</div></section>
   </>;
 }
-function TripPage({ trip, members, membersLoading, membersError, isOwner, invitations, invitationsError, onInvite, onOpenItinerary, onUseTemplate, copyingTemplateId, onOpenRecap, onSettings, onDelete, canManage, currentUserId, memberSaving, onLeave, onRemoveMember }: { trip: Trip; members: TripMember[]; membersLoading: boolean; membersError: string; isOwner: boolean; invitations: OwnerTripInvitation[]; invitationsError: string; onInvite: () => void; onOpenItinerary: () => void; onUseTemplate: (trip: Trip) => void; copyingTemplateId: number | null; onOpenRecap: () => void; onSettings: () => void; onDelete: () => void; canManage: boolean; currentUserId: string | null; memberSaving: boolean; onLeave: () => void; onRemoveMember: (member: TripMember) => void }) {
+function TripPage({ trip, members, membersLoading, membersError, isOwner, invitations, invitationsError, onInvite, onOpenItinerary, onUseTemplate, copyingTemplateId, onOpenRecap, onSettings, onDelete, onChangeStatus, statusSaving, canManage, currentUserId, memberSaving, onLeave, onRemoveMember }: { trip: Trip; members: TripMember[]; membersLoading: boolean; membersError: string; isOwner: boolean; invitations: OwnerTripInvitation[]; invitationsError: string; onInvite: () => void; onOpenItinerary: () => void; onUseTemplate: (trip: Trip) => void; copyingTemplateId: number | null; onOpenRecap: () => void; onSettings: () => void; onDelete: () => void; onChangeStatus: (trip: Trip, next: "planned" | "ongoing" | "ended") => void; statusSaving: boolean; canManage: boolean; currentUserId: string | null; memberSaving: boolean; onLeave: () => void; onRemoveMember: (member: TripMember) => void }) {
   const cloudTrip = trip.source === "supabase";
   const template = isTemplateTrip(trip);
-  const ended = Boolean(trip.end) && trip.end < todayLocal();
-  return <><div className="detail-cover" style={{ backgroundImage: coverBackground(trip.cover, trip.place, "linear-gradient(90deg, rgba(39,52,45,.72), rgba(39,52,45,.05))", trip.coverUrl) }}><Link href="/trips" className="cover-back"><ArrowLeft size={16}/> 我的旅行</Link><div className="detail-cover-copy"><span className="status-pill soon">{cloudTrip ? "雲端旅行空間" : template ? "範例模板 · 不是你的旅行" : "本機旅行副本"}</span><h1>{trip.emoji} {trip.name}</h1><p><MapPin size={16}/>{trip.place} <span>·</span> <CalendarDays size={16}/>{trip.dates}</p></div><div className="cover-actions">{canManage && <button className="cover-share" onClick={onSettings}><Settings size={15}/> 旅行設置</button>}{cloudTrip && isOwner && <button className="cover-share" onClick={onInvite}><Share2 size={16}/> 邀請朋友加入</button>}</div></div><div className="trip-detail-grid"><div><section className="detail-panel"><div className="panel-heading"><div><p className="eyebrow">OUR LITTLE PLAN</p><h2>旅行小檔案</h2></div></div><p className="detail-description">{trip.description}</p><div className="detail-stats"><div><span>{template ? "建議旅伴" : "旅伴"}</span><b><Users size={16}/> {cloudTrip ? members.length : trip.people} 位</b></div><div><span>旅行日期</span><b><CalendarDays size={16}/> {trip.dates || "尚未設定"}</b></div><div><span>旅程狀態</span><b><span className="status-dot"/> {ended ? "已結束" : "規劃中"}</b></div></div>{canManage && <div className="trip-manage-row"><button type="button" className="btn secondary" onClick={onSettings}><Settings size={15}/> 旅行設置（改名稱／日期／背景）</button><button type="button" className="btn danger-outline" onClick={onDelete}><Trash2 size={15}/> 刪除這趟旅行</button></div>}</section><section className="detail-panel"><div className="panel-heading"><div><p className="eyebrow">YOUR TRAVEL BUDDIES</p><h2>這次一起出發</h2></div>{cloudTrip && isOwner && <button className="btn primary invite-friend-btn" onClick={onInvite}>+ 邀請朋友</button>}</div>{template ? <><p className="muted">這是內建範例模板，沒有連結雲端成員。喜歡這趟行程的話，一鍵複製成你的旅行吧！</p><button className="btn primary" onClick={() => onUseTemplate(trip)} disabled={copyingTemplateId !== null}>{copyingTemplateId === Number(trip.id) ? "正在複製模板…" : "用這個模板建立我的旅行"}</button></> : !cloudTrip ? <p className="muted">這是本機旅行副本，只存在這台裝置的瀏覽器。</p> : membersLoading ? <p className="trip-load-message">正在讀取旅伴名單…</p> : membersError ? <p className="auth-feedback error" role="alert">{membersError}</p> : members.length ? <div className="member-list">{members.map((member, i) => <div className="member" key={member.user_id}><span className={`member-avatar a${i % 4}`}>{safeImageUrl(member.avatar_url) ? <span role="img" aria-label="旅伴頭像" style={{ backgroundImage: `url("${safeImageUrl(member.avatar_url)}")` }}/> : ["🌼", "🐻", "🐱", "🍀"][i % 4]}</span><b>{member.display_name || "旅伴"}{member.user_id === currentUserId ? "（你）" : ""}</b><span className={`owner-tag ${member.role === "owner" ? "" : "member-tag"}`}>{member.role === "owner" ? "管理者" : "成員"}</span>{isOwner && member.role !== "owner" && member.user_id !== currentUserId && <span className="member-actions"><ConfirmButton label="移除" confirmLabel="確定移除？" saving={memberSaving} onConfirm={() => onRemoveMember(member)}/></span>}</div>)}</div> : <div className="empty-state"><Sprout className="empty-icon" size={30}/><b>目前讀不到成員資料</b><span>請確認你已加入這趟旅行。</span></div>}{cloudTrip && isOwner && <p className="muted invite-help">邀請朋友時輸入他的 Email（還沒註冊也可以先邀請）。網站不會寄 Email，請把網站網址傳給朋友，請他用同一個 Email 註冊登入，再點右上角小鈴鐺接受邀請。</p>}{cloudTrip && isOwner && <div className="pending-invitations"><h3>待接受邀請 <span>{invitations.length}</span></h3>{invitationsError ? <p className="auth-feedback error" role="alert">{invitationsError}</p> : invitations.length ? invitations.map(invitation => <div className="pending-invitation" key={invitation.invitation_id}><div><b>{invitation.invitee_name}</b><span>{invitation.invitee_email}</span></div><small>待接受</small></div>) : <p className="muted">目前沒有待接受邀請。</p>}</div>}{cloudTrip && !isOwner && !membersLoading && members.some(member => member.user_id === currentUserId) && <div className="leave-trip-row"><p className="muted member-permission-note">你是這趟旅行的成員，可以和旅伴一起規劃。不想參加了也可以退出，之後想回來請管理者再邀請你。</p><ConfirmButton label="退出這趟旅行" confirmLabel="確定退出？" saving={memberSaving} onConfirm={onLeave} className="btn danger-outline"/></div>}</section></div><div className="detail-side"><section className="next-plan-card"><span className="eyebrow">UP NEXT</span><h3>行程正在長大中 <Sprout size={17}/></h3><p>先把期待的景點收進每日行程吧！</p><Button onClick={onOpenItinerary}>前往行程管理 <ArrowRight size={15}/></Button></section><section className="detail-panel quick-links"><p className="eyebrow">TRIP SPACE</p><Link href="/expenses"><Wallet size={17}/> 共同記帳 <ArrowRight size={14}/></Link><Link href="/album"><Album size={17}/> 旅行相簿 <ArrowRight size={14}/></Link><Link href="/chat"><MessageCircle size={17}/> 旅伴聊天室 <ArrowRight size={14}/></Link><button className="quick-link-button" onClick={onOpenRecap}><Camera size={17}/> {ended ? "看旅行回顧" : "產生旅行回顧"} <ArrowRight size={14}/></button></section></div></div></>;
+  const status = tripStatus(trip); const ended = status.key === "ended";
+  return <><div className="detail-cover" style={{ backgroundImage: coverBackground(trip.cover, trip.place, "linear-gradient(90deg, rgba(39,52,45,.72), rgba(39,52,45,.05))", trip.coverUrl) }}><Link href="/trips" className="cover-back"><ArrowLeft size={16}/> 我的旅行</Link><div className="detail-cover-copy"><span className="status-pill soon">{cloudTrip ? "雲端旅行空間" : template ? "範例模板 · 不是你的旅行" : "本機旅行副本"}</span><h1>{trip.emoji} {trip.name}</h1><p><MapPin size={16}/>{trip.place} <span>·</span> <CalendarDays size={16}/>{trip.dates}</p></div><div className="cover-actions">{canManage && <button className="cover-share" onClick={onSettings}><Settings size={15}/> 旅行設置</button>}{cloudTrip && isOwner && <button className="cover-share" onClick={onInvite}><Share2 size={16}/> 邀請朋友加入</button>}</div></div><div className="trip-detail-grid"><div><section className="detail-panel"><div className="panel-heading"><div><p className="eyebrow">OUR LITTLE PLAN</p><h2>旅行小檔案</h2></div></div><p className="detail-description">{trip.description}</p><div className="detail-stats"><div><span>{template ? "建議旅伴" : "旅伴"}</span><b><Users size={16}/> {cloudTrip ? members.length : trip.people} 位</b></div><div><span>旅行日期</span><b><CalendarDays size={16}/> {trip.dates || "尚未設定"}</b></div><div><span>旅程狀態</span><b><span className="status-dot"/> {status.label}</b></div></div>{canManage && !template && <div className="trip-status-row">
+        {status.key === "planned" && <ConfirmButton label="開始這趟旅行" confirmLabel="確定開始？" saving={statusSaving} onConfirm={() => onChangeStatus(trip, "ongoing")} className="btn primary"/>}
+        {status.key === "ongoing" && <ConfirmButton label="結束這趟旅行" confirmLabel="確定結束？會跳到回顧與結算" saving={statusSaving} onConfirm={() => onChangeStatus(trip, "ended")} className="btn primary"/>}
+        {status.key === "ended" && <><p className="muted">這趟旅行已結束。相簿回放和款項結算在回顧頁；結束後仍可補記帳、補相簿。</p>
+          <button type="button" className="btn primary" onClick={onOpenRecap}>看回顧與結算</button>
+          <ConfirmButton label="重新開啟旅行" confirmLabel="確定重新開啟？" saving={statusSaving} onConfirm={() => onChangeStatus(trip, "ongoing")} className="btn secondary"/></>}
+      </div>}
+      {canManage && <div className="trip-manage-row"><button type="button" className="btn secondary" onClick={onSettings}><Settings size={15}/> 旅行設置（改名稱／日期／背景）</button><button type="button" className="btn danger-outline" onClick={onDelete}><Trash2 size={15}/> 刪除這趟旅行</button></div>}</section><section className="detail-panel"><div className="panel-heading"><div><p className="eyebrow">YOUR TRAVEL BUDDIES</p><h2>這次一起出發</h2></div>{cloudTrip && isOwner && <button className="btn primary invite-friend-btn" onClick={onInvite}>+ 邀請朋友</button>}</div>{template ? <><p className="muted">這是內建範例模板，沒有連結雲端成員。喜歡這趟行程的話，一鍵複製成你的旅行吧！</p><button className="btn primary" onClick={() => onUseTemplate(trip)} disabled={copyingTemplateId !== null}>{copyingTemplateId === Number(trip.id) ? "正在複製模板…" : "用這個模板建立我的旅行"}</button></> : !cloudTrip ? <p className="muted">這是本機旅行副本，只存在這台裝置的瀏覽器。</p> : membersLoading ? <p className="trip-load-message">正在讀取旅伴名單…</p> : membersError ? <p className="auth-feedback error" role="alert">{membersError}</p> : members.length ? <div className="member-list">{members.map((member, i) => <div className="member" key={member.user_id}><span className={`member-avatar a${i % 4}`}>{safeImageUrl(member.avatar_url) ? <span role="img" aria-label="旅伴頭像" style={{ backgroundImage: `url("${safeImageUrl(member.avatar_url)}")` }}/> : ["🌼", "🐻", "🐱", "🍀"][i % 4]}</span><b>{member.display_name || "旅伴"}{member.user_id === currentUserId ? "（你）" : ""}</b><span className={`owner-tag ${member.role === "owner" ? "" : "member-tag"}`}>{member.role === "owner" ? "管理者" : "成員"}</span>{isOwner && member.role !== "owner" && member.user_id !== currentUserId && <span className="member-actions"><ConfirmButton label="移除" confirmLabel="確定移除？" saving={memberSaving} onConfirm={() => onRemoveMember(member)}/></span>}</div>)}</div> : <div className="empty-state"><Sprout className="empty-icon" size={30}/><b>目前讀不到成員資料</b><span>請確認你已加入這趟旅行。</span></div>}{cloudTrip && isOwner && <p className="muted invite-help">邀請朋友時輸入他的 Email（還沒註冊也可以先邀請）。網站不會寄 Email，請把網站網址傳給朋友，請他用同一個 Email 註冊登入，再點右上角小鈴鐺接受邀請。</p>}{cloudTrip && isOwner && <div className="pending-invitations"><h3>待接受邀請 <span>{invitations.length}</span></h3>{invitationsError ? <p className="auth-feedback error" role="alert">{invitationsError}</p> : invitations.length ? invitations.map(invitation => <div className="pending-invitation" key={invitation.invitation_id}><div><b>{invitation.invitee_name}</b><span>{invitation.invitee_email}</span></div><small>待接受</small></div>) : <p className="muted">目前沒有待接受邀請。</p>}</div>}{cloudTrip && !isOwner && !membersLoading && members.some(member => member.user_id === currentUserId) && <div className="leave-trip-row"><p className="muted member-permission-note">你是這趟旅行的成員，可以和旅伴一起規劃。不想參加了也可以退出，之後想回來請管理者再邀請你。</p><ConfirmButton label="退出這趟旅行" confirmLabel="確定退出？" saving={memberSaving} onConfirm={onLeave} className="btn danger-outline"/></div>}</section></div><div className="detail-side"><section className="next-plan-card"><span className="eyebrow">UP NEXT</span><h3>行程正在長大中 <Sprout size={17}/></h3><p>先把期待的景點收進每日行程吧！</p><Button onClick={onOpenItinerary}>前往行程管理 <ArrowRight size={15}/></Button></section><section className="detail-panel quick-links"><p className="eyebrow">TRIP SPACE</p><Link href="/expenses"><Wallet size={17}/> 共同記帳 <ArrowRight size={14}/></Link><Link href="/album"><Album size={17}/> 旅行相簿 <ArrowRight size={14}/></Link><Link href="/chat"><MessageCircle size={17}/> 旅伴聊天室 <ArrowRight size={14}/></Link><button className="quick-link-button" onClick={onOpenRecap}><Camera size={17}/> {ended ? "看旅行回顧" : "產生旅行回顧"} <ArrowRight size={14}/></button></section></div></div></>;
 }
 // 範例旅行模板：內建三趟與使用者自己的旅行清楚區隔，可瀏覽並一鍵複製。
 function TemplateCard({ trip, onUseTemplate, copying, signedIn, compact = false, onOpenRecap }: {
@@ -2556,13 +2831,13 @@ function TemplatesPage({ onUseTemplate, copyingTemplateId, signedIn, onOpenRecap
 }
 
 // 旅行回顧：走了多遠、去了哪裡、花了多少、照片時間軸。
-function RecapPage({ trip, options, selectedKey, onSelect, spots, expenseTotal, photos, toast }: {
+function RecapPage({ trip, options, selectedKey, onSelect, spots, expenseTotal, settlement, photos, toast }: {
   trip: Trip; options: Array<{ key: string; trip: Trip; label: string }>; selectedKey: string;
-  onSelect: (key: string) => void; spots: RecapSpot[]; expenseTotal: number | null; photos: RecapPhoto[]; toast: (s: string) => void;
+  onSelect: (key: string) => void; spots: RecapSpot[]; expenseTotal: number | null; settlement: Array<{ from: string; to: string; amount: number }>; photos: RecapPhoto[]; toast: (s: string) => void;
 }) {
   const days = tripDayCount(trip) || new Set(spots.map(s => s.date)).size;
   const distance = routeDistanceKm(spots);
-  const ended = Boolean(trip.end) && trip.end < todayLocal();
+  const ended = tripStatus(trip).key === "ended";
   const template = isTemplateTrip(trip);
   const photoTime = (photo: RecapPhoto) => photo.takenAt
     ? new Date(photo.takenAt).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })
@@ -2599,7 +2874,7 @@ function RecapPage({ trip, options, selectedKey, onSelect, spots, expenseTotal, 
       </select></label></div>
     <section className="recap-hero" style={{ backgroundImage: coverBackground(trip.cover, trip.place, "linear-gradient(90deg, rgba(39,52,45,.78), rgba(39,52,45,.18))", trip.coverUrl) }}>
       <span className="status-pill soon">{template ? "範例模板" : ended ? "旅行已結束" : "回顧預覽"}</span>
-      <h2>{trip.name}</h2><p>{trip.place} · {trip.dates}</p>
+      <h2>{trip.name}</h2><p>{trip.place} · {trip.dates}</p><Image className="illus illus-wide recap-illus" src="/illustrations/recap-cover.webp" alt="圖釘們一起看旅行相簿" width={1200} height={675}/>
     </section>
     <div className="recap-stats">
       <div className="recap-stat"><span><Compass size={14}/> 走了多遠</span><b>約 {formatKm(distance)}</b><small>依景點座標直線距離估算</small></div>
@@ -2622,11 +2897,18 @@ function RecapPage({ trip, options, selectedKey, onSelect, spots, expenseTotal, 
         {photos.length ? <div className="recap-photos">{photos.map(photo => <div key={photo.id} className="recap-photo">
           {photo.src ? <span className="recap-photo-thumb" role="img" aria-label={photo.caption} style={{ backgroundImage: `url("${photo.src}")` }}/> : <span className="recap-photo-thumb recap-photo-empty"><Camera size={20}/></span>}
           <div><b>{photo.caption}</b><small>{photoTime(photo)}{photo.author ? ` · ${photo.author}` : ""}{photo.sample ? " · 範例照片" : ""}{photo.timeNote ? `（${photo.timeNote}）` : ""}</small></div>
-        </div>)}</div> : <div className="empty-state"><Camera className="empty-icon" size={30}/><b>共有相簿還沒有照片</b><span>到旅行相簿上傳照片，幾點拍的會排進時間軸。</span></div>}
+        </div>)}</div> : <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-photo.webp" alt="拿著相機的綠色圖釘" width={800} height={800}/><b>共有相簿還沒有照片</b><span>到旅行相簿上傳照片，幾點拍的會排進時間軸。</span></div>}
         <p className="recap-note">照片時間優先用拍攝時間，沒有時用上傳／檔案時間。雲端相簿完成後會自動接上。</p>
       </section>
     </div>
     <section className="detail-panel recap-share">
+      <div className="panel-heading"><div><p className="eyebrow">SETTLEMENT</p><h2>款項結算</h2></div></div>
+      {expenseTotal === null ? <p className="muted">還沒有記帳紀錄，記帳後這裡會算好誰給誰多少。</p>
+        : settlement.length ? <div className="settlement-list">{settlement.map((t, i) =>
+            <div className="settlement-row" key={i}><span><b>{t.from}</b> 給 <b>{t.to}</b></span><strong>NT$ {t.amount.toLocaleString()}</strong></div>)}
+          </div>
+        : <p className="muted">大家剛好互不相欠，不用再轉帳了。總花費 NT$ {expenseTotal.toLocaleString()}。</p>}
+      {ended && <p className="muted">旅行已結束；需要補記帳或補相簿都可以，結算與回放會自動更新。</p>}
       <div className="panel-heading"><div><p className="eyebrow">SHARE THE MEMORY</p><h2>分享回顧摘要</h2></div></div>
       <pre className="recap-summary">{summary}</pre>
       <div className="template-actions">
@@ -2654,7 +2936,7 @@ function ItineraryPage({ trip, demoTrips, onSelectTrip, plans, day, setDay, onAd
   <div className="itinerary-layout itinerary-layout-single"><div className="timeline">{plans.length === 0 && <div className="empty-state"><Sprout className="empty-icon" size={30}/><b>這天還沒有景點</b><span>把想去的地方加進來吧！</span></div>}{plans.map((item, itemIndex) => <article className="plan-item" key={item.id} id={`plan-card-${item.id}`}><div className="timeline-time">{item.time}</div><div className="timeline-rail"><span className={activeSpotId === String(item.id) ? "rail-active" : ""}>{itemIndex + 1}</span><i/></div><div className={`plan-card${activeSpotId === String(item.id) ? " plan-card-active" : ""}`} onClick={() => selectFromCard(String(item.id))}><div className="plan-card-top"><div><h3>{item.name}</h3><p><MapPin size={14}/>{item.place}</p></div><button className="dots" onClick={() => toast("景點選項：Demo 版可新增與查看")}><MoreHorizontal size={18}/></button></div><p className="plan-note"><Pencil size={12}/> {item.note}</p><div className="plan-card-foot"><span>預計停留 1.5 小時</span><a href={mapsUrl(item.name, item.place, item.latitude, item.longitude)} target="_blank" rel="noopener noreferrer"><Navigation size={14}/> Google Maps 導航</a><span className="plan-assignees">小安・米米</span></div></div></article>)}<button className="add-stop" onClick={onAdd}><Plus size={16}/> 把下一個期待的地方加進來</button></div>
 </div></>; }
 function ExpensesPage({ expenses, members, total, onAdd, onEdit, onDelete, toast }: { expenses: Expense[]; members: string[]; total: number; onAdd: () => void; onEdit: (item: Expense) => void; onDelete: (id: number) => void; toast: (s: string) => void }) { const paid: Record<string, number> = { 小安: 9080, 阿哲: 920, 米米: 0, 你: 0 }; expenses.forEach(x => paid[x.payer] = (paid[x.payer] || 0) + (x.date === "今天" ? x.amount : 0)); return <><PageHeading eyebrow="TRAVEL WALLET" title="一起記帳" description="每一筆旅行花費，都清清楚楚記在這裡。" action={<Button onClick={onAdd}><Plus size={17}/> 新增支出</Button>}/><div className="trip-context"><span>⛩️</span><div><b>京都慢慢散步</b><small>2026/12/18 — 12/22 · 4 位旅伴</small></div><ChevronDown size={17}/></div><div className="expense-summary"><div className="total-expense"><div className="summary-icon"><Wallet size={20}/></div><span>旅行總支出</span><b>NT$ {total.toLocaleString()}</b><small>目前記錄 {expenses.length} 筆支出</small></div>{members.map((name,i)=><div className="person-expense" key={name}><span className={`member-avatar a${i}`}>{["🌼", "🐻", "🐱", "🍀"][i]}</span><small>{name} 已付款</small><b>NT$ {(paid[name] || 0).toLocaleString()}</b><span className="paid-label">實際付款</span></div>)}</div><div className="ledger-grid"><section className="detail-panel expense-list"><div className="panel-heading"><div><p className="eyebrow">RECENT EXPENSES</p><h2>支出明細</h2></div><button className="filter-chip">全部分類 <ChevronDown size={14}/></button></div>{expenses.length ? expenses.map((item,i)=><div className="expense-row" key={item.id}><span className={`expense-icon expense-${i%5}`}>{[<Home key="h" size={19}/>,<Bus key="b" size={19}/>,<UtensilsCrossed key="u" size={19}/>,<Receipt key="r" size={19}/>,<Ticket key="t" size={19}/>][i%5]}</span><div className="expense-desc"><b>{item.title}</b><span>{item.date} · {item.category} · {item.payer} 付款</span></div><strong>NT$ {item.amount.toLocaleString()}</strong><span className="cloud-actions"><button type="button" className="cloud-action" onClick={() => onEdit(item)}>編輯</button><DeleteButton label="支出" saving={false} onDelete={() => onDelete(item.id)}/></span></div>) : <div className="empty-state"><Receipt className="empty-icon" size={30}/><b>還沒有支出紀錄</b><span>新增第一筆旅行花費吧！</span></div>}</section><aside className="detail-panel split-card"><p className="eyebrow">FAIR SHARE</p><h2>分帳小幫手</h2><div className="split-doodle"><Calculator size={30}/></div><p>目前先以 4 位旅伴平均分攤，讓每個人都知道自己大約要準備多少。</p><div className="split-total"><span>每人平均支出</span><b>NT$ {Math.ceil(total / 4).toLocaleString()}</b></div><button className="btn secondary full" onClick={() => toast("Demo 分帳以均分試算，正式版會算每人應收應付 🧮")}>查看分帳明細 <ArrowRight size={15}/></button></aside></div><div className="money-demo-note">Demo 試算採新台幣整數金額，均分餘額由系統平均分配。</div></>; }
-function AlbumPage({ photos, photoMeta, trip, onUpload }: { photos: string[]; photoMeta: PhotoMeta[]; trip: Trip; onUpload: (f: FileList | null) => void }) { const demo = ["https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1478436127897-769e1b3f0f36?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1492571350019-22de08371fd3?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1528360983277-13d401cdc186?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1524413840807-0c3cb6fa808d?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1528164344705-47542687000d?auto=format&fit=crop&w=800&q=80"]; return <><PageHeading eyebrow="LITTLE MOMENTS, KEPT HERE" title="旅行相簿" description="把旅途中的風景和笑聲，都好好收藏起來。" action={<label className="btn primary upload-btn"><ImagePlus size={17}/> 上傳照片<input type="file" accept="image/*" multiple onChange={e => onUpload(e.target.files)}/></label>}/><div className="trip-context"><span>{trip.emoji}</span><div><b>{trip.name}</b><small>{trip.dates} · 共有相簿{isTemplateTrip(trip) ? "（範例模板）" : ""}</small></div><ChevronDown size={17}/></div><div className="album-date"><span><CalendarDays size={20}/></span><div><b>旅行預告小相簿</b><small>2026 年 12 月 18 日</small></div><span className="photo-count">{6+photos.length} 張回憶</span></div><div className="photo-grid">{photos.map((photo,i)=><div className="photo-tile uploaded" key={`${photo.slice(0,30)}${i}`} style={{backgroundImage:`url("${photo}")`}}><span className="photo-overlay">你 · {photoMeta.find(m => m.src === photo) ? new Date(photoMeta.find(m => m.src === photo)!.uploadedAt).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "剛剛"}</span></div>)}{demo.map((photo,i)=><div className={`photo-tile photo-tile-${i}`} key={photo} style={{backgroundImage:`url("${photo}")`}}><span className="photo-overlay">{["小安","米米","阿哲"][i%3]} · 12/18</span></div>)}</div><div className="album-footnote"><Camera size={15}/> Demo 模式：上傳照片只保存在這台裝置的瀏覽器（localStorage），最多 12 張、每張 2MB 以內；清除瀏覽器資料就會消失，也不會同步給旅伴。共用電腦請不要上傳私人照片。</div></>; }
+function AlbumPage({ photos, photoMeta, trip, onUpload }: { photos: string[]; photoMeta: PhotoMeta[]; trip: Trip; onUpload: (f: FileList | null) => void }) { const demo = ["https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1478436127897-769e1b3f0f36?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1492571350019-22de08371fd3?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1528360983277-13d401cdc186?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1524413840807-0c3cb6fa808d?auto=format&fit=crop&w=800&q=80", "https://images.unsplash.com/photo-1528164344705-47542687000d?auto=format&fit=crop&w=800&q=80"]; return <><PageHeading eyebrow="LITTLE MOMENTS, KEPT HERE" title="旅行相簿" description="把旅途中的風景和笑聲，都好好收藏起來。" action={<label className="btn primary upload-btn"><ImagePlus size={17}/> 上傳照片<input type="file" accept="image/*" multiple onChange={e => onUpload(e.target.files)}/></label>}/><CompressionPicker compact/><div className="trip-context"><span>{trip.emoji}</span><div><b>{trip.name}</b><small>{trip.dates} · 共有相簿{isTemplateTrip(trip) ? "（範例模板）" : ""}</small></div><ChevronDown size={17}/></div><div className="album-date"><span><CalendarDays size={20}/></span><div><b>旅行預告小相簿</b><small>2026 年 12 月 18 日</small></div><span className="photo-count">{6+photos.length} 張回憶</span></div><div className="photo-grid">{photos.map((photo,i)=><div className="photo-tile uploaded" key={`${photo.slice(0,30)}${i}`} style={{backgroundImage:`url("${photo}")`}}><span className="photo-overlay">你 · {photoMeta.find(m => m.src === photo) ? new Date(photoMeta.find(m => m.src === photo)!.uploadedAt).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "剛剛"}</span></div>)}{demo.map((photo,i)=><div className={`photo-tile photo-tile-${i}`} key={photo} style={{backgroundImage:`url("${photo}")`}}><span className="photo-overlay">{["小安","米米","阿哲"][i%3]} · 12/18</span></div>)}</div><div className="album-footnote"><Camera size={15}/> Demo 模式：上傳照片只保存在這台裝置的瀏覽器（localStorage），最多 12 張、每張 15MB 以內會自動壓縮；清除瀏覽器資料就會消失，也不會同步給旅伴。共用電腦請不要上傳私人照片。</div></>; }
 function DiaryPage({ diaries, onAdd }: { diaries: Diary[]; onAdd: () => void }) { return <><PageHeading eyebrow="POSTCARDS FROM OUR TRIP" title="旅行日記" description="那些只有一起旅行的人才懂的小小瞬間。" action={<Button onClick={onAdd}><Plus size={17}/> 寫一篇日記</Button>}/><div className="trip-context"><span></span><div><b>京都慢慢散步</b><small>旅行手帳 · 旅伴共同編輯</small></div><ChevronDown size={17}/></div><div className="diary-cover"><div className="diary-stamp">TRAVEL<br/>JOURNAL<br/><span><Flower2 size={18}/></span></div><div><p className="eyebrow">OUR KYOTO STORY</p><h2>京都，慢一點也沒關係。</h2><p>把日常留在身後，把喜歡的風景帶回來。</p></div><span className="diary-flower"><Flower2 size={30}/></span></div><div className="diary-list">{diaries.map((diary,i)=><article className="diary-entry" key={diary.id}><div className={`diary-entry-art diary-art-${i%3}`}>{[<Leaf key="l" size={26}/>,<Sunset key="s" size={26}/>,<Sprout key="p" size={26}/>][i%3]}</div><div className="diary-entry-copy"><span>{diary.day}</span><h3>{diary.title}</h3><p>{diary.body}</p><div className="diary-entry-foot"><span>小安・米米・阿哲</span><span><MapPin size={13}/> 京都</span><span>NT$ 1,240</span></div></div><button className="dots"><MoreHorizontal size={18}/></button></article>)}</div></>; }
 
 // 聊天共用：錄音、附件、反應、回覆、捲到底
@@ -2744,7 +3026,7 @@ function VoiceRecorder({ onRecorded, toast, disabled }: {
 
 const CHAT_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const CHAT_IMAGE_MAX = 6;
-const CHAT_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+const CHAT_IMAGE_MAX_BYTES = UPLOAD_IMAGE_MAX_BYTES;
 
 function ChatComposer({ text, setText, onSend, sending, replyLabel, onCancelReply, onSendFile, onSendImages, onSendLocation, toast }: {
   text: string; setText: (s: string) => void; onSend: (e: FormEvent<HTMLFormElement>) => void;
@@ -2762,7 +3044,7 @@ function ChatComposer({ text, setText, onSend, sending, replyLabel, onCancelRepl
     const accepted: File[] = [];
     for (const file of Array.from(files)) {
    if (!CHAT_IMAGE_TYPES.includes(file.type)) { toast(`「${file.name}」不是 JPG、PNG、WebP 或 GIF，已略過 `); continue; }
-   if (file.size > CHAT_IMAGE_MAX_BYTES) { toast(`「${file.name}」超過 2MB，已略過 `); continue; }
+   if (file.size > CHAT_IMAGE_MAX_BYTES) { toast(`「${file.name}」超過 15MB，已略過（15MB 以內會自動壓縮）`); continue; }
       accepted.push(file);
     }
     if (!accepted.length) return;
@@ -2803,7 +3085,7 @@ function ChatComposer({ text, setText, onSend, sending, replyLabel, onCancelRepl
             onChange={e => { pickImages(e.target.files); e.target.value = ""; }}/>
         </label>}
       </div>
-      <small>{pending.length} 張相片，輸入訊息後按送出一起傳出</small>
+      <small>{pending.length} 張相片，輸入訊息後按送出一起傳出</small><CompressionPicker compact/>
     </div>}
     <form className="chat-compose" onSubmit={submit}>
       <label className="icon-button chat-attach" aria-label="傳相片（可多選）" title="傳相片（可多選）"><ImageIcon size={19}/>
@@ -3017,6 +3299,9 @@ function CloudChatPage({ trip, cloudTrips, onSelectTrip, messages, loading, erro
               const mine = msg.sender_id === currentUserId;
               const quoted = msg.reply_to ? byId.get(msg.reply_to) : undefined;
               const msgReactions = reactions.filter(r => r.message_id === msg.id);
+              const otherMembers = members.filter(member => member.user_id !== currentUserId);
+              const readers = mine ? otherMembers.filter(member =>
+                member.last_read_at && new Date(member.last_read_at).getTime() >= new Date(msg.created_at).getTime()) : [];
               const grouped = CHAT_REACTIONS.map(emoji => ({
                 emoji,
                 count: msgReactions.filter(r => r.emoji === emoji).length,
@@ -3042,13 +3327,19 @@ function CloudChatPage({ trip, cloudTrips, onSelectTrip, messages, loading, erro
                       aria-label={`反應：${REACTION_META[item.emoji]?.label ?? item.emoji} ${item.count} 個${item.mine ? "，點一下取消" : ""}`}
                       onClick={() => onToggleReaction(msg.id, item.emoji)}><ReactionIcon emoji={item.emoji}/> {item.count}</button>)}</div>}
                   <small className="chat-time">{timeOf(msg.created_at)}</small>
+                  {mine && readers.length > 0 && <span className="chat-read-receipt" aria-label={`已讀：${readers.map(member => member.display_name || "旅伴").join("、")}`}>
+                    <span className="chat-read-avatars">{readers.slice(0, 5).map(member =>
+                      <AvatarImg key={member.user_id} className="chat-read-avatar" src={member.avatar_url}
+                        fallback={["🌼", "🐻", "🐱", "🍀"][Math.max(0, members.findIndex(item => item.user_id === member.user_id)) % 4]}/>)}</span>
+                    <span>{readers.length >= otherMembers.length ? "已讀全部" : `已讀 ${readers.length}/${otherMembers.length}`}{readers.length > 5 ? ` · +${readers.length - 5}` : ""}</span>
+                  </span>}
                   <MessageActions mine={mine} canEdit={!msg.type || msg.type === "text" || msg.type === "image"} open={openActionsId === msg.id}
                     onReply={() => { setReplyTo(msg); setOpenActionsId(null); }} onReact={emoji => onToggleReaction(msg.id, emoji)}
                     onDelete={() => onDelete(msg)} onEdit={() => setEditing({ id: msg.id, text: msg.content })}/>
                 </div>
               </div>;
             })
-          : <div className="empty-state"><MessageCircle className="empty-icon" size={30}/><b>還沒有訊息</b><span>跟旅伴打聲招呼，或傳張相片開始討論行程吧！</span></div>}
+          : <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-message.webp" alt="綠色和橘色圖釘等著聊天" width={800} height={800}/><b>還沒有訊息</b><span>跟旅伴打聲招呼，或傳張相片開始討論行程吧！</span></div>}
       </div>
       {showJump && <button type="button" className="chat-jump" onClick={jumpToLatest}><ChevronDown size={14}/> 回到最新訊息</button>}
       <ChatComposer text={text} setText={setText} sending={sending} toast={toast}
@@ -3073,9 +3364,9 @@ function CloudAlbumPage({ trip, cloudTrips, onSelectTrip, photos, loading, error
   const timeOf = (photo: CloudPhoto) => new Date(photo.taken_at || photo.created_at)
     .toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   return <>
-    <PageHeading eyebrow="LITTLE MOMENTS · CLOUD" title="旅行相簿" description="雲端共有相簿：旅伴上傳的照片大家都看得到，回顧時間軸也會用到。"
+    <PageHeading eyebrow="LITTLE MOMENTS · CLOUD" title="旅行相簿" description={tripStatus(trip).key === "ended" ? "這趟旅行已結束，仍可補傳照片，回顧回放會自動更新。" : "雲端共有相簿：旅伴上傳的照片大家都看得到，回顧時間軸也會用到。"}
       action={<label className="btn primary upload-btn"><ImagePlus size={17} /> {saving ? "上傳中…" : "上傳照片"}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={saving} onChange={e => { onUpload(e.target.files); e.target.value = ""; }} /></label>} />
-    <CloudTripBar trip={trip} cloudTrips={cloudTrips} onSelectTrip={onSelectTrip} note="共有相簿 · 只有旅行成員看得到" />
+    <CompressionPicker compact/><CloudTripBar trip={trip} cloudTrips={cloudTrips} onSelectTrip={onSelectTrip} note="共有相簿 · 只有旅行成員看得到" />
     {loading ? <p className="trip-load-message" role="status">正在讀取雲端相簿…</p>
       : error ? <p className="auth-feedback error" role="alert">{error}</p>
       : photos.length ? <div className="photo-grid">{photos.map(photo => <div className="photo-tile uploaded cloud-photo-tile" key={photo.id}
@@ -3084,8 +3375,8 @@ function CloudAlbumPage({ trip, cloudTrips, onSelectTrip, photos, loading, error
           <span className="photo-overlay">{nameOf(photo.uploaded_by)} · {timeOf(photo)}</span>
           {photo.uploaded_by === currentUserId && <span className="cloud-photo-delete"><DeleteButton label="照片" saving={saving} onDelete={() => onDelete(photo)} /></span>}
         </div>)}</div>
-      : <div className="empty-state"><Camera className="empty-icon" size={30}/><b>共有相簿還是空的</b><span>上傳第一張照片，旅伴馬上看得到。</span></div>}
-    <div className="album-footnote"><Camera size={15} /> 照片存在私有雲端空間（每張 2MB 以內，JPG／PNG／WebP／GIF），只有這趟旅行的成員看得到；你只能刪除自己上傳的照片。</div>
+      : <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-photo.webp" alt="拿著相機的綠色圖釘" width={800} height={800}/><b>共有相簿還是空的</b><span>上傳第一張照片，旅伴馬上看得到。</span></div>}
+    <div className="album-footnote"><Camera size={15} /> 照片存在私有雲端空間（每張 15MB 以內會自動壓縮，JPG／PNG／WebP／GIF），只有這趟旅行的成員看得到；你只能刪除自己上傳的照片。</div>
   </>;
 }
 type NearbyPlace = { id: number; name: string; category: string; lat: number; lng: number; distanceKm: number };
@@ -3166,6 +3457,28 @@ function NearbyPlaces() {
       </a>)}</div>}
   </section>;
 }
+const POST_CATEGORIES = ["景點", "美食", "咖啡與甜點", "住宿", "交通"];
+function PostForm({ onPost }: { onPost: (e: FormEvent<HTMLFormElement>) => void }) {
+  const [previews, setPreviews] = useState<string[]>([]);
+  useEffect(() => () => previews.forEach(url => URL.revokeObjectURL(url)), [previews]);
+  return <form className="stack-form modal-form" onSubmit={onPost}>
+    <label>景點名稱<input name="place" required maxLength={160} placeholder="例如：台東・多良車站"/></label>
+    <label>分類<select name="category" defaultValue="景點">{POST_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></label>
+    <label>地點標注（搜尋選正確位置，定位更準）<PlaceSearchInput name="address" placeholder="輸入景點或地址搜尋"/></label>
+    <label>分享一下這裡<textarea name="description" required rows={4} maxLength={4000} placeholder="推薦什麼、什麼時候去最棒？"/></label>
+    <label className="btn secondary post-image-picker"><ImagePlus size={16}/> 加照片（最多 6 張，15MB 內自動壓縮）
+      <input type="file" name="post_images" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden
+        onChange={e => setPreviews(Array.from(e.target.files ?? []).slice(0, 6).map(file => URL.createObjectURL(file)))}/>
+    </label>
+    {previews.length > 0 && <div className="post-image-previews">{previews.map((url, i) =>
+      <span key={url} style={{ backgroundImage: `url("${url}")` }} role="img" aria-label={`第 ${i + 1} 張預覽`}/>)}</div>}
+    <CompressionPicker compact/>
+    <button className="btn primary full">發布景點分享</button>
+  </form>;
+}
+type DetailPost = { key: string; cloudId?: string; place: string; description: string; address?: string;
+  latitude?: number | null; longitude?: number | null; category?: string; images: string[];
+  author: string; authorAvatar?: string | null; date?: string; mine: boolean };
 function CommunityPage({ posts, cloudPosts, favoritePostIds, signedIn, supabaseConfigured: configured, onAdd, onLike, onToggleFavorite, currentUserId, deletingPost, onDeletePost, onDeleteDemoPost, toast }: {
   posts: Post[]; cloudPosts: { items: CloudPost[]; loading: boolean; error: string; loaded: boolean };
   favoritePostIds: string[]; signedIn: boolean; supabaseConfigured: boolean;
@@ -3173,51 +3486,231 @@ function CommunityPage({ posts, cloudPosts, favoritePostIds, signedIn, supabaseC
   currentUserId: string | null; deletingPost: boolean; onDeletePost: (post: CloudPost) => void; onDeleteDemoPost: (id: number) => void; toast: (s: string) => void;
 }) {
   const cloudMode = configured && cloudPosts.loaded && !cloudPosts.error;
+  const [filter, setFilter] = useState("為你推薦");
+  const [detail, setDetail] = useState<DetailPost | null>(null);
+  const [reactions, setReactions] = useState<PostReaction[]>([]);
+  const [demoReactions, setDemoReactions] = useState<Record<string, string[]>>({});
+  const [comments, setComments] = useState<PostComment[]>([]);
+  const [demoComments, setDemoComments] = useState<Record<string, string[]>>({});
+  const [commentText, setCommentText] = useState("");
+  const [sortNew, setSortNew] = useState(true);
+
+  useEffect(() => {
+    if (!cloudMode) return;
+    let active = true;
+    createClient().from("post_reactions").select("post_id, user_id, emoji")
+      .then(({ data }) => { if (active && data) setReactions(data as PostReaction[]); }, () => undefined);
+    return () => { active = false; };
+  }, [cloudMode, cloudPosts.items.length]);
+
+  useEffect(() => {
+    if (!detail?.cloudId) return;
+    let active = true;
+    const supabase = createClient();
+    supabase.from("post_comments").select("id, post_id, author_id, content, created_at")
+      .eq("post_id", detail.cloudId).order("created_at", { ascending: true })
+      .then(async ({ data }) => {
+        if (!active || !data) return;
+        const ids = [...new Set(data.map(row => row.author_id))];
+        const { data: profiles } = ids.length
+          ? await supabase.from("profiles").select("id, display_name, avatar_url").in("id", ids)
+          : { data: [] as { id: string; display_name: string; avatar_url: string | null }[] };
+        const byId = new Map((profiles ?? []).map(p => [p.id, p]));
+        if (active) setComments(data.map(row => ({ ...row,
+          author_name: byId.get(row.author_id)?.display_name || "旅伴",
+          author_avatar_url: byId.get(row.author_id)?.avatar_url ?? null })));
+      }, () => undefined);
+    return () => { active = false; };
+  }, [detail?.cloudId]);
+
+  async function sharePost(post: DetailPost) {
+    const url = `${window.location.origin}/community#${post.key}`;
+    try {
+      if (navigator.share) await navigator.share({ title: post.place, text: post.description, url });
+      else { await navigator.clipboard.writeText(url); toast("分享連結已複製"); }
+    } catch { /* 使用者取消 */ }
+  }
+  async function toggleReaction(post: DetailPost, emoji: string) {
+    if (!post.cloudId) {
+      setDemoReactions(current => {
+        const list = current[post.key] ?? [];
+        return { ...current, [post.key]: list.includes(emoji) ? list.filter(e => e !== emoji) : [...list, emoji] };
+      });
+      return;
+    }
+    if (!currentUserId) { toast("登入後才能按反應喔"); return; }
+    const mine = reactions.some(r => r.post_id === post.cloudId && r.user_id === currentUserId && r.emoji === emoji);
+    setReactions(current => mine
+      ? current.filter(r => !(r.post_id === post.cloudId && r.user_id === currentUserId && r.emoji === emoji))
+      : [...current, { post_id: post.cloudId!, user_id: currentUserId, emoji }]);
+    const supabase = createClient();
+    const { error } = mine
+      ? await supabase.from("post_reactions").delete().eq("post_id", post.cloudId).eq("user_id", currentUserId).eq("emoji", emoji)
+      : await supabase.from("post_reactions").insert({ post_id: post.cloudId, user_id: currentUserId, emoji });
+    if (error) toast("反應送出失敗，請先執行合併 SQL 再試");
+  }
+  function reactionBar(post: DetailPost) {
+    return <div className="post-reactions">{CHAT_REACTIONS.map(emoji => {
+      const count = post.cloudId
+        ? reactions.filter(r => r.post_id === post.cloudId && r.emoji === emoji).length
+        : (demoReactions[post.key] ?? []).filter(e => e === emoji).length;
+      const mine = post.cloudId
+        ? reactions.some(r => r.post_id === post.cloudId && r.user_id === currentUserId && r.emoji === emoji)
+        : (demoReactions[post.key] ?? []).includes(emoji);
+      return <button type="button" key={emoji} className={mine ? "post-reaction mine" : "post-reaction"}
+        style={mine ? reactionStyle(emoji) : undefined} onClick={e => { e.stopPropagation(); void toggleReaction(post, emoji); }}
+        aria-label={`反應：${REACTION_META[emoji]?.label ?? emoji}`} title={REACTION_META[emoji]?.label}>
+        <ReactionIcon emoji={emoji} size={15}/>{count > 0 && <span>{count}</span>}</button>;
+    })}</div>;
+  }
+  async function submitComment() {
+    const content = commentText.trim();
+    if (!content || !detail) return;
+    if (!detail.cloudId) {
+      setDemoComments(current => ({ ...current, [detail.key]: [...(current[detail.key] ?? []), content] }));
+      setCommentText(""); return;
+    }
+    if (!currentUserId) { toast("登入後才能留言喔"); return; }
+    const { data, error } = await createClient().from("post_comments")
+      .insert({ post_id: detail.cloudId, author_id: currentUserId, content })
+      .select("id, post_id, author_id, content, created_at").single();
+    if (error) { toast("留言失敗，請先執行合併 SQL 再試"); return; }
+    setComments(current => [...current, { ...(data as PostComment), author_name: "你" }]);
+    setCommentText("");
+  }
+  async function deleteComment(comment: PostComment) {
+    const { error } = await createClient().from("post_comments").delete().eq("id", comment.id);
+    if (error) { toast("刪除留言失敗"); return; }
+    setComments(current => current.filter(c => c.id !== comment.id));
+  }
+
+  const cloudDetail = (post: CloudPost): DetailPost => ({
+    key: post.id, cloudId: post.id, place: post.place_name, description: post.description,
+    address: post.address, latitude: post.latitude, longitude: post.longitude,
+    category: post.category || "景點",
+    images: (post.image_urls?.length ? post.image_urls : post.image_url ? [post.image_url] : []).filter(u => safeImageUrl(u)),
+    author: post.author_name || "旅伴", authorAvatar: post.author_avatar_url,
+    date: new Date(post.created_at).toLocaleDateString("zh-TW"),
+    mine: Boolean(currentUserId && post.author_id === currentUserId),
+  });
+  const demoDetail = (post: Post): DetailPost => ({
+    key: `demo-${post.id}`, place: post.place, description: post.description, address: post.address,
+    latitude: post.latitude, longitude: post.longitude, category: post.category || "景點",
+    images: post.images ?? [], author: post.author, mine: post.author === "你",
+  });
+  const visibleCloud = [...cloudPosts.items]
+    .filter(post => filter === "為你推薦" || (post.category || "景點") === filter)
+    .sort((a, b) => sortNew ? b.created_at.localeCompare(a.created_at) : a.created_at.localeCompare(b.created_at));
+  const visibleDemo = posts.filter(post => filter === "為你推薦" || (post.category || "景點") === filter);
+
   return <><PageHeading eyebrow="GOOD PLACES, GOOD PEOPLE" title="碰碰小社群" description="分享喜歡的角落，讓下一趟旅行多一點靈感。" action={<Button onClick={onAdd}><Plus size={17}/> {signedIn ? "分享景點" : "登入後分享"}</Button>}/>
-  <div className="community-hero"><div><span className="community-tag"><Sparkles size={14}/> TRAVEL INSPIRATION</span><h2>每個好地方，都值得<br/>跟朋友分享。<span><Flower2 size={26}/></span></h2><p>來自旅伴們的私房景點與旅行靈感</p></div><div className="community-hero-art"><MapPin size={54}/><span><Flower2 size={20}/></span><i><Sparkles size={20}/></i></div></div>
+  <div className="community-hero"><div><span className="community-tag"><Sparkles size={14}/> TRAVEL INSPIRATION</span><h2>每個好地方，都值得<br/>跟朋友分享。<span><Flower2 size={26}/></span></h2><p>來自旅伴們的私房景點與旅行靈感</p></div><div className="community-hero-art"><Image className="illus illus-wide" src="/illustrations/community-hero.webp" alt="三個圖釘朋友聚在一起分享旅行" width={1200} height={675}/></div></div>
   <NearbyPlaces/>
-  <div className="community-toolbar"><div><button className="filter-chip active">為你推薦</button><button className="filter-chip">台灣</button><button className="filter-chip">日本</button><button className="filter-chip">咖啡與甜點</button></div><button className="icon-button" onClick={()=>toast("已依最新分享排序") }><ChevronDown size={16}/></button></div>
+  <div className="community-toolbar"><div>{["為你推薦", ...POST_CATEGORIES].map(c =>
+    <button key={c} type="button" className={`filter-chip ${filter === c ? "active" : ""}`} onClick={() => setFilter(c)}>{c}</button>)}</div>
+    <button className="icon-button" onClick={() => { setSortNew(v => !v); toast(sortNew ? "已依最舊分享排序" : "已依最新分享排序"); }} aria-label="切換排序" title={sortNew ? "目前：最新優先" : "目前：最舊優先"}><ChevronDown size={16}/></button></div>
   {configured && cloudPosts.loading && <p className="trip-load-message" role="status">正在讀取社群貼文…</p>}
   {configured && cloudPosts.error && <p className="auth-feedback error" role="alert">{cloudPosts.error}（下方先顯示範例貼文）</p>}
   {!configured && <div className="demo-mode-note" role="note"><Sprout size={15}/> 目前是 <b>Demo 展示模式</b>：社群貼文是本機範例。設定雲端後，未登入也可瀏覽公開貼文，登入可發文與收藏。</div>}
   {cloudMode
-    ? cloudPosts.items.length ? <div className="post-grid">{cloudPosts.items.map(post => {
+    ? visibleCloud.length ? <div className="post-grid">{visibleCloud.map(post => {
         const favorite = favoritePostIds.includes(post.id);
-        return <article className="post-card" key={post.id}>
-          <div className="post-art" style={safeImageUrl(post.image_url) ? { backgroundImage: `url("${safeImageUrl(post.image_url)}")`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
-            {!safeImageUrl(post.image_url) && <div className="post-art-emoji"><Landmark size={40}/></div>}
-            <span className="post-tag"><Star size={12}/>旅伴分享</span>
-            <button className="post-save" onClick={() => onToggleFavorite(post.id)} aria-label={favorite ? "取消收藏景點" : "收藏景點"}><Heart size={17} fill={favorite ? "currentColor" : "none"}/></button>
+        const detailPost = cloudDetail(post);
+        return <article className="post-card post-card-clickable" key={post.id} onClick={() => setDetail(detailPost)}>
+          <div className="post-art" style={detailPost.images[0] ? { backgroundImage: `url("${detailPost.images[0]}")`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
+            {!detailPost.images[0] && <div className="post-art-emoji"><Landmark size={40}/></div>}
+            <span className="post-tag"><Star size={12}/>{detailPost.category}</span>
+            {detailPost.images.length > 1 && <span className="post-image-count"><ImageIcon size={12}/> {detailPost.images.length}</span>}
+            <button className="post-save" onClick={e => { e.stopPropagation(); onToggleFavorite(post.id); }} aria-label={favorite ? "取消收藏景點" : "收藏景點"}><Heart size={17} fill={favorite ? "currentColor" : "none"}/></button>
           </div>
           <div className="post-content">
             <div className="post-place"><MapPin size={14}/>{post.place_name}</div>
             <p>{post.description || "（沒有描述）"}</p>
             {post.address && <p className="post-address">{post.address}</p>}
-            <div className="post-foot"><AvatarImg className="post-author-avatar" src={post.author_avatar_url} fallback="🌼"/><span>{post.author_name || "旅伴"} 分享 · {new Date(post.created_at).toLocaleDateString("zh-TW")}</span>
-            <a href={mapsUrl(post.place_name, post.address)} target="_blank" rel="noopener noreferrer" aria-label="在地圖上看這個景點"><MapPin size={14}/></a>{currentUserId && post.author_id === currentUserId && <span className="post-delete"><DeleteButton label="貼文" saving={deletingPost} onDelete={() => onDeletePost(post)}/></span>}</div>
+            {reactionBar(detailPost)}
+            <div className="post-foot"><AvatarImg className="post-author-avatar" src={post.author_avatar_url} fallback="🌼"/><span>{post.author_name || "旅伴"} 分享 · {detailPost.date}</span>
+            <button type="button" onClick={e => { e.stopPropagation(); void sharePost(detailPost); }} aria-label="分享這篇貼文"><Share2 size={14}/></button>
+            {detailPost.mine && <span className="post-delete" onClick={e => e.stopPropagation()}><DeleteButton label="貼文" saving={deletingPost} onDelete={() => onDeletePost(post)}/></span>}</div>
           </div>
         </article>;
       })}</div>
-      : <div className="empty-state"><Flower2 className="empty-icon" size={30}/><b>還沒有公開貼文</b><span>{signedIn ? "分享第一個你喜歡的角落吧！" : "登入後就能分享第一個景點。"}</span></div>
-  : <><p className="template-note">下方是範例貼文（Demo），不是真實社群資料。</p><div className="post-grid">{posts.map(post=><article className="post-card" key={post.id}><div className="post-art"><div className="post-art-emoji"><Landmark size={40}/></div><span className="post-tag"><Star size={12}/>{post.rating}</span><button className="post-save" onClick={()=>onLike(post.id)} aria-label="收藏景點"><Heart size={17} fill={post.liked?"currentColor":"none"}/></button></div><div className="post-content"><div className="post-place"><MapPin size={14}/>{post.place}</div><p>{post.description}</p><div className="post-foot"><span className="post-author-avatar">{post.author ==="你" ?"" : post.author ==="米米" ?"" :""}</span><span>{post.author} 分享（範例）</span>{post.author ==="你" && <span className="post-delete"><DeleteButton label="貼文" saving={false} onDelete={() => onDeleteDemoPost(post.id)}/></span>}<button onClick={()=>toast(`已複製「${post.place}」分享連結`) }><Share2 size={14}/></button></div></div></article>)}</div></>}
+      : <div className="empty-state"><Image className="illus illus-empty" src="/illustrations/empty-post.webp" alt="拿著鉛筆和公告牌的橘色圖釘" width={800} height={800}/><b>{filter === "為你推薦" ? "還沒有公開貼文" : `還沒有「${filter}」貼文`}</b><span>{signedIn ? "分享第一個你喜歡的角落吧！" : "登入後就能分享第一個景點。"}</span></div>
+  : <><p className="template-note">下方是範例貼文（Demo），不是真實社群資料。</p><div className="post-grid">{visibleDemo.map(post => {
+      const detailPost = demoDetail(post);
+      return <article className="post-card post-card-clickable" key={post.id} onClick={() => setDetail(detailPost)}>
+        <div className="post-art" style={detailPost.images[0] ? { backgroundImage: `url("${detailPost.images[0]}")`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
+          {!detailPost.images[0] && <div className="post-art-emoji"><Landmark size={40}/></div>}
+          <span className="post-tag"><Star size={12}/>{post.rating}</span>
+          <button className="post-save" onClick={e => { e.stopPropagation(); onLike(post.id); }} aria-label="收藏景點"><Heart size={17} fill={post.liked ? "currentColor" : "none"}/></button>
+        </div>
+        <div className="post-content"><div className="post-place"><MapPin size={14}/>{post.place}</div><p>{post.description}</p>
+          {reactionBar(detailPost)}
+          <div className="post-foot"><span className="post-author-avatar"></span><span>{post.author} 分享（範例）</span>
+          <button type="button" onClick={e => { e.stopPropagation(); void sharePost(detailPost); }} aria-label="分享這篇貼文"><Share2 size={14}/></button>
+          {post.author === "你" && <span className="post-delete" onClick={e => e.stopPropagation()}><DeleteButton label="貼文" saving={false} onDelete={() => onDeleteDemoPost(post.id)}/></span>}</div>
+        </div></article>;
+    })}</div></>}
+  {detail && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setDetail(null); }}>
+    <div className="modal-card post-detail" role="dialog" aria-modal="true" aria-label={`${detail.place} 貼文詳情`}>
+      <button className="modal-close" onClick={() => setDetail(null)} aria-label="關閉"><X size={19}/></button>
+      <span className="post-tag"><Star size={12}/>{detail.category}</span>
+      <h2>{detail.place}</h2>
+      <p className="muted">{detail.author} 分享{detail.date ? ` · ${detail.date}` : ""}</p>
+      {detail.images.length > 0 && <div className={`post-detail-images count-${Math.min(detail.images.length, 4)}`}>
+        {detail.images.map((src, i) => <a key={src + i} href={src} target="_blank" rel="noopener noreferrer">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt={`${detail.place} 照片 ${i + 1}`} loading="lazy"/></a>)}
+      </div>}
+      <p>{detail.description}</p>
+      {detail.address && <p className="post-address"><MapPin size={14}/> {detail.address}</p>}
+      {detail.latitude != null && detail.longitude != null && <a className="post-location-thumb" href={mapsUrl(detail.place, detail.address ?? "", detail.latitude, detail.longitude)} target="_blank" rel="noopener noreferrer" aria-label="在 Google Maps 開啟這個地點">
+        <LocationThumb latitude={detail.latitude} longitude={detail.longitude}/><span>點開 Google Maps</span></a>}
+      {reactionBar(detail)}
+      <div className="post-detail-actions">
+        <button type="button" className="btn secondary" onClick={() => void sharePost(detail)}><Share2 size={15}/> 分享</button>
+        <a className="btn secondary" href={mapsUrl(detail.place, detail.address ?? "", detail.latitude, detail.longitude)} target="_blank" rel="noopener noreferrer"><Navigation size={15}/> 地圖導航</a>
+      </div>
+      <section className="post-comments">
+        <h3>留言</h3>
+        {detail.cloudId
+          ? comments.length ? comments.map(comment => <div className="post-comment" key={comment.id}>
+              <AvatarImg className="post-author-avatar" src={comment.author_avatar_url} fallback="🌼"/>
+              <div><b>{comment.author_name || "旅伴"}</b><p>{comment.content}</p></div>
+              {currentUserId === comment.author_id && <button type="button" className="icon-button" onClick={() => void deleteComment(comment)} aria-label="刪除留言"><Trash2 size={14}/></button>}
+            </div>) : <p className="muted">還沒有留言，來當第一個。</p>
+          : (demoComments[detail.key] ?? []).length
+            ? (demoComments[detail.key] ?? []).map((text, i) => <div className="post-comment" key={i}><div><b>你</b><p>{text}</p></div></div>)
+            : <p className="muted">還沒有留言，來當第一個。</p>}
+        <form className="post-comment-form" onSubmit={e => { e.preventDefault(); void submitComment(); }}>
+          <input value={commentText} onChange={e => setCommentText(e.target.value)} maxLength={1000}
+            placeholder={signedIn || !detail.cloudId ? "寫下你的想法…" : "登入後才能留言"} aria-label="留言輸入"/>
+          <button className="btn primary" type="submit" disabled={!commentText.trim()}>留言</button>
+        </form>
+      </section>
+    </div></div>}
   </>;
 }
-function ProfilePage({ avatar, avatarUrl, avatarSaving, signedIn, displayName, onUploadAvatar, onRemoveAvatar, onSaveName, nameSaving, toast, onSignOut, onInvitations }: { avatar:string; avatarUrl: string | null; avatarSaving: boolean; signedIn: boolean; displayName: string; onUploadAvatar:(f:File)=>void; onRemoveAvatar:()=>void; onSaveName:(name:string)=>void; nameSaving: boolean; toast:(s:string)=>void; onSignOut:()=>void; onInvitations:()=>void }) {
+function ProfilePage({ avatar, avatarUrl, avatarSaving, signedIn, displayName, onUploadAvatar, onRemoveAvatar, onSaveName, nameSaving, bio, onSaveBio, bioSaving, onSignOut, onInvitations }: { avatar:string; avatarUrl: string | null; avatarSaving: boolean; signedIn: boolean; displayName: string; onUploadAvatar:(f:File)=>void; onRemoveAvatar:()=>void; onSaveName:(name:string)=>void; nameSaving: boolean; bio: string; onSaveBio:(bio:string)=>void; bioSaving: boolean; toast:(s:string)=>void; onSignOut:()=>void; onInvitations:()=>void }) {
+  const [openPanel, setOpenPanel] = useState<"settings" | "help" | null>(null);
   const avatarSrc = avatarUrl ?? (avatar.startsWith("data:image/") ? avatar : null);
   return <><PageHeading eyebrow="A LITTLE ABOUT YOU" title="我的個人資料" description="讓旅伴更認識你，也可以換一張自己的頭像照片。"/><section className="profile-card"><div className="profile-cover"><span><Sparkles size={18}/></span><span><Cloud size={20}/></span><span><Flower2 size={18}/></span></div><div className="profile-main"><div className="profile-avatar-wrap"><AvatarImg className="profile-avatar" src={avatarSrc} fallback={avatar.startsWith("data:image/") ? "🌼" : avatar}/><label className="avatar-edit" title="上傳頭像照片"><Pencil size={13}/><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={avatarSaving} onChange={e=>{const f=e.target.files?.[0]; if(f) onUploadAvatar(f); e.target.value="";}}/></label></div>
   <div className="avatar-actions">
     <label className="btn secondary">{avatarSaving ? "正在上傳…" : <><Camera size={15}/> 上傳頭像照片</>}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden disabled={avatarSaving} onChange={e=>{const f=e.target.files?.[0]; if(f) onUploadAvatar(f); e.target.value="";}}/></label>
     {avatarSrc && <button className="btn secondary" type="button" disabled={avatarSaving} onClick={onRemoveAvatar}>移除頭像</button>}
   </div>
-  <p className="muted avatar-note">{signedIn ? "頭像會存到雲端，聊天、成員列表和社群裡旅伴都看得到（JPG／PNG／WebP／GIF，2MB 以內）。" : "目前未登入，頭像只存在這台裝置；登入後上傳會同步給旅伴。"}</p>
+  <p className="muted avatar-note">{signedIn ? "頭像會存到雲端，聊天、成員列表和社群裡旅伴都看得到（JPG／PNG／WebP／GIF，15MB 以內，會自動壓縮）。" : "目前未登入，頭像只存在這台裝置；登入後上傳會同步給旅伴。"}</p>
   <h2>{displayName || "旅伴"} <span className="profile-name-flower"><Flower2 size={18}/></span></h2>
   <form className="name-edit-form" onSubmit={e => { e.preventDefault(); const input = e.currentTarget.elements.namedItem("display_name") as HTMLInputElement; onSaveName(input.value); }}>
     <label>暱稱（1–60 字）<input key={displayName} name="display_name" required minLength={1} maxLength={60} defaultValue={displayName} autoComplete="nickname" placeholder="大家怎麼稱呼你？"/></label>
     <button className="btn secondary" type="submit" disabled={nameSaving}>{nameSaving ? "正在儲存…" : "儲存暱稱"}</button>
   </form>
- <p className="muted avatar-note">{signedIn ?"暱稱會同步到聊天、成員列表和社群，旅伴都看得到。" :"目前未登入，暱稱只存在這台裝置。"}</p><p className="profile-handle">好碰遊旅伴 · 讓旅途回憶慢慢累積</p><p className="profile-bio">喜歡慢慢走、到處吃，也喜歡把旅途的小事記下來。<br/>下次想去：北海道看雪 <Snowflake size={14}/></p><div className="profile-section"><p className="eyebrow">ACCOUNT SETTINGS</p><button onClick={()=>toast(signedIn ?"可以在上方換頭像和暱稱" :"目前為 Demo 模式，設定不會同步至雲端")}><span><Settings size={17}/>帳號設定</span><ChevronRight size={16}/></button><button onClick={onInvitations}><span><Bell size={17}/>旅行邀請通知</span><ChevronRight size={16}/></button><button onClick={()=>toast("有問題就截圖問哈哈，他會陪你弄好")}><span><CircleHelp size={17}/>使用說明</span><ChevronRight size={16}/></button><button onClick={onSignOut}><span><LogOut size={17}/>登出帳號</span><ChevronRight size={16}/></button></div></div></section></>; }
+ <p className="muted avatar-note">{signedIn ?"暱稱會同步到聊天、成員列表和社群，旅伴都看得到。" :"目前未登入，暱稱只存在這台裝置。"}</p><CompressionPicker/><p className="profile-handle">好碰遊旅伴 · 讓旅途回憶慢慢累積</p>{bio && <p className="profile-bio">{bio}</p>}
+  <form className="name-edit-form" onSubmit={e => { e.preventDefault(); const input = e.currentTarget.elements.namedItem("bio") as HTMLTextAreaElement; onSaveBio(input.value); }}>
+    <label>自我介紹（最多 200 字）<textarea key={bio} name="bio" rows={3} maxLength={200} defaultValue={bio} placeholder="喜歡怎麼旅行？下次想去哪裡？"/></label>
+    <button className="btn secondary" type="submit" disabled={bioSaving}>{bioSaving ? "正在儲存…" : "儲存自我介紹"}</button>
+  </form><div className="profile-section"><p className="eyebrow">ACCOUNT SETTINGS</p><button onClick={() => setOpenPanel(openPanel === "settings" ? null : "settings")} aria-expanded={openPanel === "settings"}><span><Settings size={17}/>帳號設定</span><ChevronRight size={16}/></button>{openPanel === "settings" && <div className="profile-panel"><p>{signedIn ? "你已登入，頭像、暱稱和自我介紹會存到雲端，旅伴都看得到。忘記密碼可在登入頁點「忘記密碼？」重設。" : "目前未登入，頭像、暱稱和自我介紹只存在這台裝置；登入後會同步給旅伴。"}</p><CompressionPicker/></div>}<button onClick={onInvitations}><span><Bell size={17}/>旅行邀請通知</span><ChevronRight size={16}/></button><button onClick={() => setOpenPanel(openPanel === "help" ? null : "help")} aria-expanded={openPanel === "help"}><span><CircleHelp size={17}/>使用說明</span><ChevronRight size={16}/></button>{openPanel === "help" && <div className="profile-panel"><ol><li>在「我的旅行」建立旅行，或用範例模板一鍵複製。</li><li>在旅行頁邀請朋友：輸入他的 Email，把網站網址傳給他，請他用同一個 Email 登入後點小鈴鐺接受。</li><li>行程、記帳、相簿、日記、聊天都是旅伴共用的，改了大家馬上看得到。</li><li>照片 15MB 以內會自動壓縮；壓縮方式可在上方選擇。</li><li>旅行結束到「旅行回顧」看距離、花費和照片時間軸，記帳頁會算好誰給誰多少。</li></ol></div>}<button onClick={onSignOut}><span><LogOut size={17}/>登出帳號</span><ChevronRight size={16}/></button></div></div></section></>; }
 function InviteForm({ email, setEmail, onSubmit, saving, error, tripName, lastInvitedEmail, onCopyMessage }: { email: string; setEmail: (value: string) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; saving: boolean; error: string; tripName: string; lastInvitedEmail: string; onCopyMessage: () => void }) { return <><p className="eyebrow">INVITE A TRAVEL BUDDY</p><h2>邀請朋友加入「{tripName}」</h2><p className="muted">輸入朋友的電子郵件（還沒註冊也可以先邀請）。網站不會寄送 Email：請把網站網址傳給朋友，請他用同一個 Email 註冊或登入，再點右上角小鈴鐺通知接受邀請。</p>{lastInvitedEmail ? <div className="invite-success" role="status"><b><Mail size={15}/> 邀請已建立</b><span>已邀請 {lastInvitedEmail}。複製下面的訊息貼給朋友，他登入後就能在小鈴鐺通知裡接受。</span><button className="btn primary full" type="button" onClick={onCopyMessage}>複製邀請訊息</button></div> : null}<form className="stack-form modal-form" onSubmit={onSubmit}><label>朋友的電子郵件<input name="invitee_email" required type="email" maxLength={320} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="friend@example.com"/></label>{error && <p className="auth-feedback error" role="alert">{error}</p>}<button className="btn primary full" type="submit" disabled={saving}>{saving ?"正在建立邀請…" : lastInvitedEmail ?"再邀請一位朋友" :"送出邀請"}</button>{!lastInvitedEmail && <button className="btn secondary full" type="button" onClick={onCopyMessage}>先複製邀請訊息給朋友</button>}</form></>; }
-function ModalForm({ type, expense, onTrip, onExpense, onDiary, onPlan, onPost }: { type:string; expense?: Expense | null; onTrip:(e:FormEvent<HTMLFormElement>)=>void; onExpense:(e:FormEvent<HTMLFormElement>)=>void; onDiary:(e:FormEvent<HTMLFormElement>)=>void; onPlan:(e:FormEvent<HTMLFormElement>)=>void; onPost:(e:FormEvent<HTMLFormElement>)=>void }) { const config: Record<string,{eyebrow:string;title:string;desc:string;submit:string}> = {trip:{eyebrow:"A NEW ADVENTURE",title:"建立一趟新旅行",desc:"先取個名字，再把喜歡的人邀進來。",submit:"建立旅行"},expense:{eyebrow:"TRIP WALLET",title:expense?"編輯這筆支出":"記下一筆支出",desc:"每一筆小花費，都讓旅程更有記憶。",submit:expense?"儲存修改":"儲存支出"},diary:{eyebrow:"TRAVEL JOURNAL",title:"寫下今天的故事",desc:"留一點文字，給未來的自己回味。",submit:"收進旅行手帳"},post:{eyebrow:"SHARE A GOOD PLACE",title:"分享一個好地方",desc:"讓更多旅伴發現你喜歡的角落。",submit:"發布景點分享"},itinerary:{eyebrow:"ADD A STOP",title:"新增一個景點",desc:"先把想去的地方加進旅行地圖。",submit:"新增景點"}}; const c=config[type]; return <><p className="eyebrow">{c.eyebrow}</p><h2>{c.title}</h2><p className="muted">{c.desc}</p>{type==="trip"?<form className="stack-form modal-form" onSubmit={onTrip}><label>旅行名稱<input name="name" required placeholder="例如：沖繩海島放空日"/></label><label>目的地<input name="place" required placeholder="例如：日本・沖繩"/></label><div className="form-row"><label>開始日期<input name="start" type="date" required defaultValue="2027-03-01"/></label><label>結束日期<input name="end" type="date" required defaultValue="2027-03-03"/></label></div><label>旅行小描述<textarea name="description" placeholder="這次想一起做些什麼？" rows={2}/></label><button className="btn primary full">{c.submit}</button></form>:type==="expense"?<form className="stack-form modal-form" onSubmit={onExpense}><label>支出名稱<input name="title" required defaultValue={expense?.title ??""} placeholder="例如：第一天晚餐"/></label><div className="form-row"><label>金額（新台幣）<input name="amount" required type="number" min="1" step="1" defaultValue={expense?.amount ??""} placeholder="0"/></label><label>分類<select name="category" defaultValue={expense?.category ??"餐飲"}><option>餐飲</option><option>交通</option><option>住宿</option><option>門票</option><option>購物</option><option>其他</option></select></label></div><label>付款人<select name="payer" defaultValue={expense?.payer ??"你"}><option>你</option><option>小安</option><option>阿哲</option><option>米米</option></select></label><button className="btn primary full">{c.submit}</button></form>:type==="diary"?<form className="stack-form modal-form" onSubmit={onDiary}><label>日記標題<input name="title" required placeholder="今天最想記住的事…"/></label><label>旅行故事<textarea name="body" rows={5} required placeholder="寫下今天遇見的風景、味道和心情…"/></label><button className="btn primary full">{c.submit}</button></form>:type==="post"?<form className="stack-form modal-form" onSubmit={onPost}><label>景點名稱<input name="place" required placeholder="例如：台東・多良車站"/></label><label>分享一下這裡<textarea name="description" required rows={4} placeholder="推薦什麼、什麼時候去最棒？"/></label><button className="btn primary full">{c.submit}</button></form>:<form className="stack-form modal-form" onSubmit={onPlan}><label>景點名稱<input name="name" required placeholder="例如：嵐山竹林小徑"/></label><label>地址／景點搜尋<PlaceSearchInput name="place" placeholder="輸入景點或地址，例如：嵐山竹林小徑"/></label><div className="form-row"><label>抵達時間<input name="time" type="time" defaultValue="10:00"/></label><label>預計停留<input name="duration" placeholder="約 1.5 小時"/></label></div><label>備註<textarea name="note" rows={2} placeholder="想記下的提醒…"/></label><button className="btn primary full">{c.submit}</button></form>}</>; }
+function ModalForm({ type, expense, onTrip, onExpense, onDiary, onPlan, onPost }: { type:string; expense?: Expense | null; onTrip:(e:FormEvent<HTMLFormElement>)=>void; onExpense:(e:FormEvent<HTMLFormElement>)=>void; onDiary:(e:FormEvent<HTMLFormElement>)=>void; onPlan:(e:FormEvent<HTMLFormElement>)=>void; onPost:(e:FormEvent<HTMLFormElement>)=>void }) { const config: Record<string,{eyebrow:string;title:string;desc:string;submit:string}> = {trip:{eyebrow:"A NEW ADVENTURE",title:"建立一趟新旅行",desc:"先取個名字，再把喜歡的人邀進來。",submit:"建立旅行"},expense:{eyebrow:"TRIP WALLET",title:expense?"編輯這筆支出":"記下一筆支出",desc:"每一筆小花費，都讓旅程更有記憶。",submit:expense?"儲存修改":"儲存支出"},diary:{eyebrow:"TRAVEL JOURNAL",title:"寫下今天的故事",desc:"留一點文字，給未來的自己回味。",submit:"收進旅行手帳"},post:{eyebrow:"SHARE A GOOD PLACE",title:"分享一個好地方",desc:"讓更多旅伴發現你喜歡的角落。",submit:"發布景點分享"},itinerary:{eyebrow:"ADD A STOP",title:"新增一個景點",desc:"先把想去的地方加進旅行地圖。",submit:"新增景點"}}; const c=config[type]; return <><p className="eyebrow">{c.eyebrow}</p><h2>{c.title}</h2><p className="muted">{c.desc}</p>{type==="trip"?<form className="stack-form modal-form" onSubmit={onTrip}><label>旅行名稱<input name="name" required placeholder="例如：沖繩海島放空日"/></label><label>目的地<input name="place" required placeholder="例如：日本・沖繩"/></label><div className="form-row"><label>開始日期<input name="start" type="date" required defaultValue="2027-03-01"/></label><label>結束日期<input name="end" type="date" required defaultValue="2027-03-03"/></label></div><label>旅行小描述<textarea name="description" placeholder="這次想一起做些什麼？" rows={2}/></label><button className="btn primary full">{c.submit}</button></form>:type==="expense"?<form className="stack-form modal-form" onSubmit={onExpense}><label>支出名稱<input name="title" required defaultValue={expense?.title ??""} placeholder="例如：第一天晚餐"/></label><div className="form-row"><label>金額（新台幣）<input name="amount" required type="number" min="1" step="1" defaultValue={expense?.amount ??""} placeholder="0"/></label><label>分類<select name="category" defaultValue={expense?.category ??"餐飲"}><option>餐飲</option><option>交通</option><option>住宿</option><option>門票</option><option>購物</option><option>其他</option></select></label></div><label>付款人<select name="payer" defaultValue={expense?.payer ??"你"}><option>你</option><option>小安</option><option>阿哲</option><option>米米</option></select></label><button className="btn primary full">{c.submit}</button></form>:type==="diary"?<form className="stack-form modal-form" onSubmit={onDiary}><label>日記標題<input name="title" required placeholder="今天最想記住的事…"/></label><label>旅行故事<textarea name="body" rows={5} required placeholder="寫下今天遇見的風景、味道和心情…"/></label><button className="btn primary full">{c.submit}</button></form>:type==="post"?<PostForm onPost={onPost}/>:<form className="stack-form modal-form" onSubmit={onPlan}><label>景點名稱<input name="name" required placeholder="例如：嵐山竹林小徑"/></label><label>地址／景點搜尋<PlaceSearchInput name="place" placeholder="輸入景點或地址，例如：嵐山竹林小徑"/></label><div className="form-row"><label>抵達時間<input name="time" type="time" defaultValue="10:00"/></label><label>預計停留<input name="duration" placeholder="約 1.5 小時"/></label></div><label>備註<textarea name="note" rows={2} placeholder="想記下的提醒…"/></label><button className="btn primary full">{c.submit}</button></form>}</>; }
 
 // ===== 階段1：雲端行程／記帳／日記頁面與表單 =====
 // 未登入或尚無雲端旅行時，頁面維持 Demo 展示並清楚標示，
@@ -3371,7 +3864,7 @@ function CloudExpensesPage({ trip, cloudTrips, onSelectTrip, expenses, shares, m
   const categoryIcons: Record<string, typeof Receipt> = { food: UtensilsCrossed, transport: Bus, lodging: BedDouble, tickets: Ticket, shopping: ShoppingBag, other: Receipt };
   const CategoryIcon = (category: string) => categoryIcons[category] ?? Receipt;
   return <>
-    <PageHeading eyebrow="TRAVEL WALLET · CLOUD" title="一起記帳" description="雲端記帳：支出與分攤即時同步，結算自動算好誰給誰。" action={<Button onClick={onAdd}><Plus size={17}/> 新增支出</Button>}/>
+    <PageHeading eyebrow="TRAVEL WALLET · CLOUD" title="一起記帳" description={tripStatus(trip).key === "ended" ? "這趟旅行已結束，仍可補記帳，結算會自動更新。" : "雲端記帳：支出與分攤即時同步，結算自動算好誰給誰。"} action={<Button onClick={onAdd}><Plus size={17}/> 新增支出</Button>}/>
     <CloudTripBar trip={trip} cloudTrips={cloudTrips} onSelectTrip={onSelectTrip} note={`${members.length || trip.people} 位旅伴 · 雲端同步`}/>
     {loading || membersLoading ? <p className="trip-load-message" role="status">正在讀取雲端記帳…</p>
       : error ? <p className="auth-feedback error" role="alert">{error}</p>

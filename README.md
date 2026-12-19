@@ -88,8 +88,11 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
 13. `202612170007_trip_settings_delete.sql`：旅行設置與刪除旅行（管理者 update/delete 政策重申、相簿／聊天檔案管理者清理權限）
 14. `202612170008_essentials.sql`：必備五項權限（改暱稱、退出旅行／移除成員、記帳編輯刪除、刪自己社群貼文）
 15. `202612170009_chat_multi_images.sql`：聊天室多圖傳送（messages.attachment_paths 整組路徑，最多 6 張）
+16. `202612180001_upload_size.sql`：上傳圖片原始檔上限放寬到 15MB（前端自動壓縮，各 bucket 上限同步調高）
+17. `202612180002_community_status.sql`：社群多圖／地點／反應／留言、旅行狀態（未開始／進行中／已結束）、自我介紹
+18. `202612180003_chat_read_receipts.sql`：聊天已讀狀態（trip_members.last_read_at＋mark_trip_chat_read RPC）、未讀紅點、Realtime
 
-> 省事做法：`202612170002_run_this_once.sql` 已把第 7、8、9、10、11、12、13、14、15 份合併成一份，在 Supabase SQL Editor 整份貼上 Run 一次即可，可重複執行。
+> 省事做法：`202612170002_run_this_once.sql` 已把第 7、8、9、10、11、12、13、14、15、16、17、18 份合併成一份，在 Supabase SQL Editor 整份貼上 Run 一次即可，可重複執行。
 
 ## 頁面
 
