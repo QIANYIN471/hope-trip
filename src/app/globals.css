@@ -698,3 +698,35 @@ html,body{overflow-x:clip}
   .welcome-banner,.community-hero{flex-direction:column;align-items:stretch}
   .welcome-art,.community-hero-art{width:100%;max-width:420px;margin-inline:auto}
 }
+
+/* ===== 2026-12-19 貼文與旅行卡片修正：按鈕平行／貼文圖 4:3／文字折疊 ===== */
+/* 1) 圖標＋文字按鈕同一行置中（旅行卡片與同類按鈕，手機電腦一致） */
+.trip-card-action,.cover-share,.cloud-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;line-height:1.2}
+.trip-card-action svg,.cover-share svg,.cloud-action svg,.trip-manage-row .btn svg,.trip-settings-danger .btn svg{flex:none}
+.trip-manage-row .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+/* 2) 社群貼文圖片手機電腦一致 4:3，cover 裁切；無圖佔位同比例 */
+.post-grid{align-items:start}
+.post-art{width:100%;height:auto;aspect-ratio:4/3;background-size:cover;background-position:center}
+.post-detail-images a{display:block;aspect-ratio:4/3;overflow:hidden;border-radius:14px}
+.post-detail-images img{width:100%;height:100%;max-height:none;aspect-ratio:4/3;object-fit:cover}
+/* 3) 貼文文字放大、緊湊，超過兩行折疊；與地點不留大空行 */
+.post-content{padding:13px 15px 14px}
+.post-place{font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.post-place svg{flex:none}
+.post-content>p,.post-text{font-size:14px;color:#5f6f63;line-height:1.55;min-height:0;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.post-text-wrap{margin:5px 0 2px}
+.post-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.post-text.expanded{display:block;-webkit-line-clamp:unset;line-clamp:unset;overflow:visible}
+.post-text-toggle{display:inline-block;border:0;background:none;padding:2px 0 0;color:#4c7a5c;font-size:14px;font-weight:700;cursor:pointer}
+.post-text-toggle:hover{text-decoration:underline}
+.post-address{font-size:13px;line-height:1.5;margin:3px 0 0;overflow-wrap:anywhere}
+.post-reactions{margin:8px 0 2px}
+.post-foot{font-size:12px;margin-top:8px}
+.post-detail-text{font-size:15px;line-height:1.65;color:#4c5a4f;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 4px}
+@media(max-width:600px){
+  .post-content{padding:13px 14px 14px}
+  .post-place{font-size:16px}
+  .post-content>p,.post-text,.post-text-toggle{font-size:15px}
+  .post-address{font-size:13px}
+  .post-foot{font-size:12px}
+}

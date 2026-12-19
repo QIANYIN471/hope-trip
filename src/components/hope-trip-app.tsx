@@ -3806,6 +3806,32 @@ function PostForm({ onPost, initial }: { onPost: (e: FormEvent<HTMLFormElement>)
 type DetailPost = { key: string; cloudId?: string; demoId?: number; place: string; description: string; address?: string;
   latitude?: number | null; longitude?: number | null; category?: string; region?: string; images: string[];
   author: string; authorId?: string; authorAvatar?: string | null; date?: string; mine: boolean };
+
+// 社群卡片文字：超過兩行才折疊，點「......顯示更多」展開／收合（不觸發卡片詳情）
+function ExpandablePostText({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      if (expanded) { setOverflowing(true); return; }
+      setOverflowing(el.scrollHeight > el.clientHeight + 1);
+    };
+    measure();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
+    window.addEventListener("resize", measure);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
+  }, [text, expanded]);
+  return <div className="post-text-wrap">
+    <p ref={ref} className={`post-text${expanded ? " expanded" : ""}`}>{text}</p>
+    {overflowing && <button type="button" className="post-text-toggle" aria-expanded={expanded}
+      onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}>
+      {expanded ? "收合" : "......顯示更多"}</button>}
+  </div>;
+}
 function CommunityPage({ posts, cloudPosts, favoritePostIds, signedIn, supabaseConfigured: configured, onAdd, onLike, onToggleFavorite, currentUserId, deletingPost, onDeletePost, onDeleteDemoPost, onEditPost, onEditDemoPost, onApplySharedTemplate, toast }: {
   posts: Post[]; cloudPosts: { items: CloudPost[]; loading: boolean; error: string; loaded: boolean };
   favoritePostIds: string[]; signedIn: boolean; supabaseConfigured: boolean;
@@ -4052,7 +4078,7 @@ function CommunityPage({ posts, cloudPosts, favoritePostIds, signedIn, supabaseC
           </div>
           <div className="post-content">
             <div className="post-place"><MapPin size={14}/>{post.place_name}</div>
-            <p>{post.description || "（沒有描述）"}</p>
+            <ExpandablePostText text={post.description || "（沒有描述）"}/>
             {post.address && <p className="post-address">{post.address}</p>}
             {reactionBar(detailPost)}
             <div className="post-foot"><AvatarImg className="post-author-avatar" src={post.author_avatar_url} fallback="🌼"/><span>{post.author_name || "旅伴"} 分享 · {detailPost.date}</span>
@@ -4068,9 +4094,10 @@ function CommunityPage({ posts, cloudPosts, favoritePostIds, signedIn, supabaseC
         <div className="post-art" style={detailPost.images[0] ? { backgroundImage: `url("${detailPost.images[0]}")`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
           {!detailPost.images[0] && <div className="post-art-emoji"><Landmark size={40}/></div>}
           <span className="post-tag"><Star size={12}/>{post.rating}</span>
+          {detailPost.images.length > 1 && <span className="post-image-count"><ImageIcon size={12}/> {detailPost.images.length}</span>}
           <button className="post-save" onClick={e => { e.stopPropagation(); onLike(post.id); }} aria-label="收藏景點"><Heart size={17} fill={post.liked ? "currentColor" : "none"}/></button>
         </div>
-        <div className="post-content"><div className="post-place"><MapPin size={14}/>{post.place}</div><p>{post.description}</p>
+        <div className="post-content"><div className="post-place"><MapPin size={14}/>{post.place}</div><ExpandablePostText text={post.description}/>
           {reactionBar(detailPost)}
           <div className="post-foot"><span className="post-author-avatar"></span><span>{post.author} 分享（範例）</span>
           <button type="button" onClick={e => { e.stopPropagation(); void sharePost(detailPost); }} aria-label="分享這篇貼文"><Share2 size={14}/></button>
@@ -4088,7 +4115,7 @@ function CommunityPage({ posts, cloudPosts, favoritePostIds, signedIn, supabaseC
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={src} alt={`${detail.place} 照片 ${i + 1}`} loading="lazy"/></a>)}
       </div>}
-      <p>{detail.description}</p>
+      <p className="post-detail-text">{detail.description}</p>
       {detail.address && <p className="post-address"><MapPin size={14}/> {detail.address}</p>}
       {detail.latitude != null && detail.longitude != null && <a className="post-location-thumb" href={mapsUrl(detail.place, detail.address ?? "", detail.latitude, detail.longitude)} target="_blank" rel="noopener noreferrer" aria-label="在 Google Maps 開啟這個地點">
         <LocationThumb latitude={detail.latitude} longitude={detail.longitude}/><span>點開 Google Maps</span></a>}
